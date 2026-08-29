@@ -19,12 +19,12 @@
       "Developer Tools"
     ],
     "defaultPrompt": [
-      "用 houdini-locator 找 Houdini 安裝路徑",
-      "用 houdini-cli 檢查 Houdini 命令列工具",
-      "用 houdini-env 設定 Houdini 環境變數與 package",
-      "用 houdini-lite 檢查 bgeo 或 USD 檔案",
-      "用 houdini-node-help 撰寫節點說明文件",
-      "用 houdini-docs-local 從本機安裝查 Houdini 文件"
+      "Find the Houdini installation path with houdini-locator",
+      "Inspect Houdini command-line tools with houdini-cli",
+      "Configure Houdini environment variables and packages with houdini-env",
+      "Inspect a bgeo or USD file with houdini-lite",
+      "Write node help documentation with houdini-node-help",
+      "Look up Houdini docs from the local install with houdini-docs-local"
     ]
   }
 }
