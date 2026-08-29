@@ -1,6 +1,6 @@
 ---
 name: houdini-lite
-description: Inspect Houdini bgeo.sc geometry caches, OpenVDB volume caches, and USD scene files using MCP tools, without loading full geometry into memory. Use when the user needs to read cache metadata, VDB grid lists, attribute info, frame sequences, USD hierarchy, composition arcs, cameras, replace anchors, add / insert / remove sublayers, or stitch USD value clips.
+description: Inspect Houdini bgeo.sc geometry caches, OpenVDB volume caches, and USD scene files using MCP tools, without loading full geometry into memory. Use when the user needs to read cache metadata, VDB grid lists, attribute info, frame sequences, USD hierarchy, composition arcs, cameras, textures and other asset paths, layer dependencies, render settings and products, replace anchors, add / insert / remove sublayers, or stitch USD value clips.
 ---
 
 # Houdini Lite Expert
@@ -30,6 +30,9 @@ MCP tools for inspecting `.bgeo.sc` geometry caches and USD scene files, plus a 
 - **attribute names/types on a prim** → `usd_read_prim_attributes`
 - **value of one named attribute** → `usd_read_attribute_value`
 - **all standard layer metadata (time codes, fps, units, axis, customLayerData, expressionVariables)** → `usd_read_layer_metadata`
+- **every file the scene points at — textures, light HDRIs, VDB caches — and whether each is on disk** → `usd_read_asset_paths`
+- **every layer the scene needs, followed transitively (packaging, transfer, broken-path audit)** → `usd_read_layer_dependencies`
+- **RenderSettings / RenderProduct prims and what a render driven by each would actually use** → `usd_read_render_settings`
 
 ### USD write (creates or modifies files on disk)
 
@@ -53,6 +56,9 @@ MCP tools for inspecting `.bgeo.sc` geometry caches and USD scene files, plus a 
 - **`usd_write_layer_metadata`** only touches fields listed in `metadata`; dict-valued fields (`customLayerData` / `expressionVariables`) are **fully replaced**, not merged. To merge, read first then write the merged dict. A field value of `null` clears it back to unauthored.
 - **`expressionVariables`** value types are stricter than `customLayerData`: only `str`, `bool`, `int`, or a homogeneous list of those. No `float`, no nested dict, no mixed-type list.
 - **`usd_add_sublayers` / `usd_remove_sublayers`** match `subLayerPaths` strings **exactly** — call `usd_read_composition_arcs` first to capture them. Strength = list order: `prepend ["A","B","C"]` puts `A` strongest at the top, `append` puts the input list at the bottom (weakest). Re-adding an existing string is a no-op (`skipped`); removing a string that isn't there is a no-op (`not_found`). Neither raises for these cases.
+- **`usd_read_asset_paths`** — `resolved` says why a record has no `resolved_path`, and `udim` is **not** `missing`: the resolver never expands `<UDIM>`, so a templated path always comes back unresolved and treating it as breakage condemns every UDIM texture in a look. `kind` separates shader textures from light HDRIs and volume caches — a DomeLight is not a `UsdShade.Shader`, so its HDRI is `kind: "light"`.
+- **`usd_read_render_settings`** — every attribute reports `source`, and `fallback` means the schema default rather than anything the scene set. USD does not resolve render inheritance, so a product with no authored resolution reads back as 2048x1080 no matter what its settings say; trust `inherited` over a bare value. A product targeted by two settings prims appears under each, with that settings' value — both are correct.
+- **`usd_read_layer_dependencies` vs `usd_read_composition_arcs`** — arcs reads one layer, grouped by arc type, keeping the authored strings `usd_replace_anchors` matches on. Dependencies walks the whole tree into one flat, de-duplicated list and is the only one that sees a layer reachable solely through another layer. Use arcs to rewrite, dependencies to collect.
 - **`usd_insert_sublayers`** is for putting entries between existing ones — `index = 0` matches `prepend`, `index = len(existing)` matches `append`, anything in between inserts there. **No negative indexing**; out-of-range values raise. Multiple entries keep input order at the insertion point.
 
 ## Workflows
