@@ -9,7 +9,7 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Houdini Tools",
-    "shortDescription": "Houdini CLI, locator, environment, and lightweight scene inspection tools",
+    "shortDescription": "Houdini CLI, locator, environment, node help, offline docs, and lightweight scene inspection tools",
     "longDescription": "Bundles Houdini command-line workflows, installation discovery, Houdini environment references, node help authoring, offline documentation lookup, and a lightweight MCP server for inspecting bgeo and USD files without loading Houdini geometry.",
     "developerName": "chordee",
     "category": "Developer Tools",
