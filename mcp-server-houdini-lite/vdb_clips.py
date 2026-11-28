@@ -7,6 +7,8 @@ attributes are time-sampled across the supplied frame range. No Houdini
 required — works with only usd-core.
 """
 
+import contextlib
+import os
 from pathlib import Path
 
 from pxr import Sdf, Usd, UsdGeom, UsdVol
@@ -121,42 +123,52 @@ def stitch_vdb_volume_usd(
         )
 
     out_path = Path(output_path)
-    if out_path.exists():
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    # Claim the path with an exclusive create, so two concurrent calls cannot
+    # both pass an existence check and have the second truncate the first.
+    try:
+        os.close(os.open(out_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
         raise VdbStitchError(
             f"output_path already exists, refusing to overwrite: {output_path}"
-        )
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+        ) from None
 
-    stage = Usd.Stage.CreateNew(output_path)
+    try:
+        stage = Usd.Stage.CreateNew(output_path)
 
-    UsdGeom.Xform.Define(stage, parent_primpath)
-    vol_path = f"{parent_primpath.rstrip('/')}/{volume_name}"
-    UsdGeom.Xform.Define(stage, vol_path)
-    vol = UsdVol.Volume.Define(stage, vol_path)
+        UsdGeom.Xform.Define(stage, parent_primpath)
+        vol_path = f"{parent_primpath.rstrip('/')}/{volume_name}"
+        UsdGeom.Xform.Define(stage, vol_path)
+        vol = UsdVol.Volume.Define(stage, vol_path)
 
-    grid_summaries = []
-    for grid_name in target_grids:
-        grid_path = f"{vol_path}/{grid_name}"
-        vdb = UsdVol.OpenVDBAsset.Define(stage, grid_path)
-        vol.CreateFieldRelationship(grid_name, grid_path)
+        grid_summaries = []
+        for grid_name in target_grids:
+            grid_path = f"{vol_path}/{grid_name}"
+            vdb = UsdVol.OpenVDBAsset.Define(stage, grid_path)
+            vol.CreateFieldRelationship(grid_name, grid_path)
 
-        filepath_attr   = vdb.CreateFilePathAttr()
-        fieldname_attr  = vdb.CreateFieldNameAttr()
-        fieldindex_attr = vdb.CreateFieldIndexAttr()
+            filepath_attr   = vdb.CreateFilePathAttr()
+            fieldname_attr  = vdb.CreateFieldNameAttr()
+            fieldindex_attr = vdb.CreateFieldIndexAttr()
 
-        for f, p in zip(file_frames, file_paths):
-            filepath_attr.Set(p, f)
-            fieldname_attr.Set(grid_name, f)
-            fieldindex_attr.Set(0, f)
+            for f, p in zip(file_frames, file_paths):
+                filepath_attr.Set(p, f)
+                fieldname_attr.Set(grid_name, f)
+                fieldindex_attr.Set(0, f)
 
-        grid_summaries.append({
-            "grid_name": grid_name,
-            "prim_path": grid_path,
-        })
+            grid_summaries.append({
+                "grid_name": grid_name,
+                "prim_path": grid_path,
+            })
 
-    stage.SetStartTimeCode(start)
-    stage.SetEndTimeCode(end)
-    stage.GetRootLayer().Save()
+        stage.SetStartTimeCode(start)
+        stage.SetEndTimeCode(end)
+        stage.GetRootLayer().Save()
+    except BaseException:
+        # A cleanup failure must not replace the error worth reporting.
+        with contextlib.suppress(OSError):
+            out_path.unlink(missing_ok=True)
+        raise
 
     return {
         "status":          "ok",

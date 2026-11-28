@@ -744,6 +744,7 @@ Follows sublayers, references and payloads **transitively** and lists every USD 
 |------------|---------|-----------------|
 | `ok` | The layer opened | absolute path |
 | `missing` | Nothing at that location | absolute path, so you can see where it looked |
+| `unreadable` | A file is there but USD cannot open it — a `.bgeo.sc` referenced without Houdini's file format plugin, or a corrupt layer. Not recursed into, not counted in `missing_count` | absolute path |
 | `uri` | A resolver scheme such as `omniverse://`, left to the resolver and not recursed into | `null` |
 | `expression` | An unexpanded expression variable, so not a path yet | `null` |
 
@@ -1002,7 +1003,7 @@ Stitches per-frame USD cache files into a single USD Value Clips stage. Automati
 | `gen_topology` | boolean | no | Auto-generate `*.topology.usd` (default: `true`) |
 | `gen_manifest` | boolean | no | Auto-generate `*.manifest.usd` (default: `true`) |
 | `probe_frame` | integer | no | Frame used to build topology/manifest (default: first frame) |
-| `auto_detect_prim` | boolean | no | Recursively detect animated child prims (default: `true`) |
+| `auto_detect_prim` | boolean | no | Report the animated child prims under `primpath` in `animated_prims`. Informational only: the clips always target `primpath` / `clip_primpath` (default: `true`) |
 | `fps` | number | no | Output stage FPS, must be finite and positive (default: auto-detected from the probe frame's `timeCodesPerSecond`) |
 
 The probe frame must contain both `primpath` and `clip_primpath` (when specified). Missing prims are rejected before any output, topology, or manifest file is written.

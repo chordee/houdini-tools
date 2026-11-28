@@ -27,11 +27,13 @@ Write functions:
   remove_sublayers               — remove sublayer asset paths by exact string
 """
 
+import contextlib
+import os
 import re
 from collections import deque
 from pathlib import Path
 
-from pxr import Ar, Sdf, Tf, Usd, UsdGeom, UsdLux, UsdRender, UsdShade, UsdVol, Gf, Vt
+from pxr import Ar, Gf, Sdf, Tf, Usd, UsdGeom, UsdLux, UsdRender, UsdShade, UsdVol
 
 # Collect all Gf quaternion types (Quath was added in later USD versions)
 _GF_QUAT_TYPES = tuple(
@@ -299,18 +301,27 @@ def create_expressions_layer(
     _validate_expression_variables(expression_variables)
 
     out = Path(output_path)
-    if out.exists():
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # An exclusive create rather than an existence check: two concurrent calls
+    # must not both pass the check and have the second truncate the first.
+    try:
+        os.close(os.open(out, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
         raise UsdOpenError(
             f"output_path already exists, refusing to overwrite: {output_path}"
-        )
-    out.parent.mkdir(parents=True, exist_ok=True)
+        ) from None
 
-    layer = Sdf.Layer.CreateNew(output_path)
-    if layer is None:
-        raise UsdOpenError(f"could not create USD layer: {output_path}")
-
-    layer.expressionVariables = expression_variables
-    layer.Save()
+    try:
+        layer = Sdf.Layer.CreateNew(output_path)
+        if layer is None:
+            raise UsdOpenError(f"could not create USD layer: {output_path}")
+        layer.expressionVariables = expression_variables
+        layer.Save()
+    except BaseException:
+        # A cleanup failure must not replace the error worth reporting.
+        with contextlib.suppress(OSError):
+            out.unlink(missing_ok=True)
+        raise
 
     return {
         "status":               "ok",
@@ -1115,7 +1126,7 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
     Returns a dict with keys:
         path             — input file path
         dependency_count — total layers found, before `limit` was applied
-        missing_count    — how many of those could not be opened
+        missing_count    — how many of those are not on disk
         truncated        — whether `limit` cut the list short
         dependencies     — list of dependency dicts (see below)
 
@@ -1125,6 +1136,9 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
                         string is not a filesystem path
         resolved      — "ok"         layer opened
                         "missing"    nothing at that location
+                        "unreadable" a file is there but USD cannot open
+                                     it (e.g. .bgeo.sc without Houdini's
+                                     plugin); not recursed into
                         "uri"        a resolver scheme; not recursed into
                         "expression" an unexpanded expression variable
         depth         — 1 for a direct dependency of `path`, 2 for its
@@ -1175,7 +1189,20 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
                 continue
 
             absolute = _norm(layer.ComputeAbsolutePath(dep))
-            sub = Sdf.Layer.FindOrOpen(absolute)
+            # A file that is there but that USD cannot open — a .bgeo.sc
+            # referenced without Houdini's file format plugin, or a corrupt
+            # layer — raises instead of returning None. It is neither missing
+            # nor walkable, and it must not abort the rest of the walk.
+            # A concurrent opener of the same broken layer gets None rather than
+            # the parse error, so None is classified by existence as well.
+            try:
+                sub = Sdf.Layer.FindOrOpen(absolute)
+            except Tf.ErrorException:
+                sub = None
+            if sub is not None:
+                state = "ok"
+            else:
+                state = "unreadable" if Path(absolute).is_file() else "missing"
             key = _norm(sub.realPath) if (sub is not None and sub.realPath) else absolute
             if key in visited:
                 continue
@@ -1183,7 +1210,7 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
             dependencies.append({
                 "asset_path":    dep,
                 "resolved_path": key,
-                "resolved":      "ok" if sub is not None else "missing",
+                "resolved":      state,
                 "depth":         depth,
                 "introduced_by": introduced_by,
             })

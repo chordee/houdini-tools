@@ -135,3 +135,49 @@ def test_usd_stitch_translates_malformed_probe_error_before_writing(tmp_path):
         )
 
     assert list(tmp_path.glob("out*")) == []
+
+
+def test_frame_token_resolves_beside_other_braces_in_the_path():
+    """str.format raised KeyError on {shot}, and the frame token went unresolved."""
+    from usd_clips import resolve_filepath
+
+    assert resolve_filepath("D:/cache/{shot}/sim.{frame:04d}.bgeo.sc", 7) == (
+        "D:/cache/{shot}/sim.0007.bgeo.sc"
+    )
+    assert resolve_filepath("D:/cache/sim.{frame}.usd", 7) == "D:/cache/sim.7.usd"
+    assert resolve_filepath("D:/cache/sim.$F4.usd", 7) == "D:/cache/sim.0007.usd"
+
+
+def test_usd_stitch_writes_a_relative_manifest_path(tmp_path):
+    """The topology sublayer was relative and the manifest absolute, so moving
+    the output directory broke only the manifest."""
+    for frame in (1, 2):
+        stage = Usd.Stage.CreateNew(str(tmp_path / f"cache.{frame}.usda"))
+        UsdGeom.Xform.Define(stage, "/root")
+        stage.GetRootLayer().Save()
+
+    stitch_clips(
+        filepath_template=str(tmp_path / "cache.{frame}.usda"),
+        primpath="/root",
+        output_path=str(tmp_path / "out.usda"),
+        frame_range=(1, 2),
+        fps=24.0,
+    )
+
+    out = Usd.Stage.Open(str(tmp_path / "out.usda"))
+    clips = Usd.ClipsAPI(out.GetPrimAtPath("/root"))
+    assert clips.GetClipManifestAssetPath("default").path == "out.manifest.usda"
+
+
+def test_bgeo_stitch_rejects_a_clip_set_name_usda_cannot_hold(tmp_path):
+    """The clip set name is written into USDA text verbatim."""
+    from conftest import BGEO_SEQ_DIR
+
+    with pytest.raises(BgeoClipsError, match="clip_set"):
+        stitch_bgeo_clips(
+            filepath_template=str(BGEO_SEQ_DIR / "offset_sparse.$F4.bgeo.sc"),
+            output_path=str(tmp_path / "out.usda"),
+            clip_set="my set",
+        )
+
+    assert list(tmp_path.glob("out*")) == []

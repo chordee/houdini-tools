@@ -11,8 +11,8 @@ from mcp.server import MCPServer
 from mcp.shared.exceptions import MCPError
 from pydantic import Field
 
-from vdb_tools import VdbParseError, read_vdb_inspect
 from vdb_clips import VdbStitchError, stitch_vdb_volume_usd
+from vdb_tools import VdbParseError, read_vdb_inspect
 
 _VDB_FRAME_RE = re.compile(r"^(.*)\.(\d+)\.vdb$", re.IGNORECASE)
 

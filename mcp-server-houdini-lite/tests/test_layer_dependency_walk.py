@@ -195,3 +195,20 @@ def test_a_negative_limit_is_rejected(tmp_path):
 
     with pytest.raises(ValueError, match="limit"):
         read_layer_dependencies(str(root), limit=-1)
+
+
+def test_a_dependency_usd_cannot_open_is_reported_not_fatal(tmp_path):
+    """Solaris scenes reference .bgeo.sc directly; usd-core has no format for it.
+
+    One such arc must not cost the caller the rest of the walk.
+    """
+    (tmp_path / "geo.bgeo.sc").write_bytes(b"not usd")
+    _layer(tmp_path / "leaf.usda")
+    root = _layer(tmp_path / "root.usda", sublayers=["./leaf.usda"], refs=["./geo.bgeo.sc"])
+
+    result = read_layer_dependencies(str(root))
+    deps = _by_name(result)
+
+    assert deps["geo.bgeo.sc"]["resolved"] == "unreadable"
+    assert deps["leaf.usda"]["resolved"] == "ok"
+    assert result["missing_count"] == 0

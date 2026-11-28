@@ -13,7 +13,7 @@ def normalize_schema(schema: dict) -> dict:
     if not isinstance(schema, dict):
         return schema
 
-    out = {}
+    out: dict = {}
     for key, value in schema.items():
         if key == "title":
             continue

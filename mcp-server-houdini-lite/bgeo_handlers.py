@@ -11,9 +11,15 @@ from mcp.server import MCPServer
 from mcp.shared.exceptions import MCPError
 from pydantic import Field
 
-from bgeo_reader import BgeoHeader, InvalidMagicError, ParseError, parse_header, parse_inspect
-from blosc_io import BloscDecompressError, read_first_chunk
 from bgeo_clips import BgeoClipsError, stitch_bgeo_clips
+from bgeo_reader import (
+    BgeoHeader,
+    InvalidMagicError,
+    ParseError,
+    parse_header,
+    parse_inspect,
+)
+from blosc_io import BloscDecompressError, read_first_chunk
 
 _BGEO_FRAME_RE = re.compile(r"^(.*)\.(\d+)\.bgeo\.sc$", re.IGNORECASE)
 

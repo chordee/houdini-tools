@@ -26,19 +26,14 @@ VDB_TYPE_MAP = {
     "Tree_mask_5_4_3":             "MaskGrid",
 }
 
-_METADATA_FIXED_SIZE = {
-    "bool":   1,
-    "half":   2,
-    "int32":  4,
-    "float":  4,
-    "int64":  8,
-    "double": 8,
-    "vec3i":  12,
-    "vec3s":  12,
-    "vec3h":  6,
-    "vec3d":  24,
-    "mat4s":  64,
-    "mat4d":  128,
+_METADATA_STRUCT = {
+    "int32":  "<i",
+    "int64":  "<q",
+    "float":  "<f",
+    "double": "<d",
+    "vec3i":  "<iii",
+    "vec3s":  "<fff",
+    "vec3d":  "<ddd",
 }
 
 
@@ -53,42 +48,26 @@ def _read_string(f) -> str:
 
 def _read_metadata_value(f, type_name: str):
     """
-    Read and return the value for a metadata entry, or return None for
-    unknown types after safely skipping them via a uint32 length prefix.
+    Read one metadata value and return it decoded, or None for a type this
+    reader does not decode.
+
+    OpenVDB writes a uint32 byte count before every value, whatever its type,
+    so the value is always read by that count and decoded afterwards.
     """
+    size = struct.unpack("<I", f.read(4))[0]
+    raw = f.read(size)
+    if len(raw) < size:
+        raise VdbParseError(f"metadata value of type '{type_name}' is truncated")
+
     if type_name == "string":
-        length = struct.unpack("<I", f.read(4))[0]
-        return f.read(length).decode("utf-8", errors="replace")
-
+        return raw.decode("utf-8", errors="replace")
     if type_name == "bool":
-        return bool(f.read(1)[0])
-    if type_name == "int32":
-        return struct.unpack("<i", f.read(4))[0]
-    if type_name == "int64":
-        return struct.unpack("<q", f.read(8))[0]
-    if type_name == "float":
-        return struct.unpack("<f", f.read(4))[0]
-    if type_name == "double":
-        return struct.unpack("<d", f.read(8))[0]
-    if type_name == "vec3i":
-        return list(struct.unpack("<iii", f.read(12)))
-    if type_name == "vec3s":
-        return list(struct.unpack("<fff", f.read(12)))
-    if type_name == "vec3d":
-        return list(struct.unpack("<ddd", f.read(24)))
-
-    if type_name in _METADATA_FIXED_SIZE:
-        f.read(_METADATA_FIXED_SIZE[type_name])
+        return bool(raw[0]) if raw else None
+    fmt = _METADATA_STRUCT.get(type_name)
+    if fmt is None or struct.calcsize(fmt) != size:
         return None
-
-    try:
-        length = struct.unpack("<I", f.read(4))[0]
-        f.read(length)
-        return None
-    except Exception as e:
-        raise VdbParseError(
-            f"unknown metadata type '{type_name}' and length-prefix fallback failed"
-        ) from e
+    values = struct.unpack(fmt, raw)
+    return values[0] if len(values) == 1 else list(values)
 
 
 def _read_metadata(f) -> list[dict]:

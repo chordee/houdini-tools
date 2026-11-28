@@ -13,7 +13,6 @@ import re
 
 from pxr import Sdf, Tf, Usd
 
-
 # ---------------------------------------------------------------------------
 # Exceptions
 # ---------------------------------------------------------------------------
@@ -41,24 +40,24 @@ def _validate_range(value: tuple[int, int], name: str) -> None:
         )
 
 
+_HOUDINI_FRAME_RE = re.compile(r'\$F(\d*)')
+_PYTHON_FRAME_RE = re.compile(r'\{frame(?::([^}]*))?\}')
+
+
 def resolve_filepath(template: str, frame: int) -> str:
     """
     Supports two frame token formats:
       - Python format:  /cache/sim.{frame:04d}.usd
       - Houdini $F/$F4: /cache/sim.$F4.usd  or  /cache/sim.$F.usd
+
+    Only the {frame} token is substituted, so other braces in the path, such as
+    a literal {shot} directory, are left alone instead of aborting the format.
     """
-    houdini_pattern = re.compile(r'\$F(\d*)')
     def replace_houdini(m):
         padding = int(m.group(1)) if m.group(1) else 1
         return f"{frame:0{padding}d}"
-    resolved = houdini_pattern.sub(replace_houdini, template)
-
-    try:
-        resolved = resolved.format(frame=frame)
-    except KeyError:
-        pass  # No {frame} token — skip
-
-    return resolved
+    resolved = _HOUDINI_FRAME_RE.sub(replace_houdini, template)
+    return _PYTHON_FRAME_RE.sub(lambda m: format(frame, m.group(1) or ""), resolved)
 
 
 # ---------------------------------------------------------------------------
@@ -466,7 +465,8 @@ def stitch_clips(
         active = [(float(s), float(ff - frame_range[0])) for s, ff in zip(scene_frames, file_frames, strict=True)]
         clip_api.SetClipActive(active, clip_set)
         if gen_manifest:
-            clip_api.SetClipManifestAssetPath(Sdf.AssetPath(manifest_path), clip_set)
+            manifest_rel = os.path.relpath(manifest_path, out_dir).replace("\\", "/")
+            clip_api.SetClipManifestAssetPath(Sdf.AssetPath(manifest_rel), clip_set)
 
         if gen_topology:
             layer = stage.GetRootLayer()
