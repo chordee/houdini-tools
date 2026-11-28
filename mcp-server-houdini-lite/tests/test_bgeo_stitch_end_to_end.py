@@ -235,3 +235,24 @@ def test_relative_template_is_checked_against_the_output(tmp_path, monkeypatch):
     layer = Sdf.Layer.FindOrOpen(str(shot / "out.usda"))
     paths = [a.path for a in layer.GetPrimAtPath("/ROOT").GetInfo("clips")["default"]["assetPaths"]]
     assert paths == ["./cache/configured.2.bgeo.sc", "./cache/configured.3.bgeo.sc"]
+
+
+def test_bare_template_scan_finds_the_cache_in_the_working_directory(tmp_path, monkeypatch):
+    """The output directory always exists once outputs are reserved, so a bare
+    template must be placed by where matching files are, not by which
+    directory exists."""
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    for f in (2, 3):
+        (cache / f"configured.{f}.bgeo.sc").write_bytes(
+            (BGEO_SEQ_DIR / f"configured.{f}.bgeo.sc").read_bytes()
+        )
+    monkeypatch.chdir(cache)
+
+    result = stitch_bgeo_clips(
+        filepath_template="configured.$F.bgeo.sc",
+        output_path=str(tmp_path / "shot" / "out.usda"),
+        strict=True,
+    )
+
+    assert result["frame_range"] == [2, 3]

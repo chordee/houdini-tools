@@ -149,3 +149,5 @@ def test_dependency_with_format_arguments_is_a_layer_not_a_uri(tmp_path):
     assert [(d["asset_path"], d["resolved"]) for d in deps] == [
         ("a.usda:SDF_FORMAT_ARGS:foo=bar", "ok")
     ]
+    # resolved_path is the file to copy, not a layer identifier.
+    assert deps[0]["resolved_path"].endswith("/a.usda")

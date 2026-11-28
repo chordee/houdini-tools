@@ -1232,15 +1232,16 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
                 state = "ok"
             else:
                 state = "unreadable" if Path(absolute).is_file() else "missing"
-            key = _norm(sub.realPath) if (sub is not None and sub.realPath) else absolute
-            if format_args:
-                key = Sdf.Layer.CreateIdentifier(key, format_args)
+            file_path = _norm(sub.realPath) if (sub is not None and sub.realPath) else absolute
+            # Different format arguments make different layers, so they stay in
+            # the visited key; resolved_path is the file a packager has to copy.
+            key = Sdf.Layer.CreateIdentifier(file_path, format_args) if format_args else file_path
             if key in visited:
                 continue
             visited.add(key)
             dependencies.append({
                 "asset_path":    dep,
-                "resolved_path": key,
+                "resolved_path": file_path,
                 "resolved":      state,
                 "depth":         depth,
                 "introduced_by": introduced_by,

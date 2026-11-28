@@ -268,7 +268,9 @@ def _rebased_asset_value(value, attr, dst_dir: str):
                 or _URI_SCHEME_RE.match(path)):
             return asset
         anchored = resolver.CreateIdentifier(path, Ar.ResolvedPath(authoring.realPath))
-        if anchored == path:
+        # Compared with the unanchored identifier, as SdfAnchorAssetPaths does,
+        # so a merely normalized search path is not mistaken for an anchored one.
+        if anchored == resolver.CreateIdentifier(path):
             return asset
         try:
             rel = os.path.relpath(anchored, dst_dir).replace("\\", "/")

@@ -70,6 +70,28 @@ def _template_filename_pattern(filepath_template: str) -> re.Pattern:
     return re.compile("^" + "".join(parts) + "$", re.IGNORECASE)
 
 
+def _scan_template(filepath_template: str, output_path: str) -> str:
+    """The template to scan, placed where USD would resolve its files from.
+
+    "./" and "../" templates are output-relative. A bare relative template is
+    a search path: USD looks beside the output first, then in the working
+    directory. Which of those holds the cache is decided by matching files,
+    not by the directory existing, since the output directory always exists
+    once the outputs are reserved. Resolver search paths are not scanned.
+    """
+    if os.path.isabs(filepath_template):
+        return filepath_template
+    beside = os.path.join(os.path.dirname(os.path.abspath(output_path)), filepath_template)
+    if filepath_template.startswith(("./", "../")):
+        return beside
+    pattern = _template_filename_pattern(filepath_template)
+    for candidate in (beside, os.path.abspath(filepath_template)):
+        directory = os.path.dirname(candidate)
+        if os.path.isdir(directory) and any(pattern.match(n) for n in os.listdir(directory)):
+            return candidate
+    return beside
+
+
 def _scan_directory(filepath_template: str) -> dict[int, str]:
     """
     Scan the directory implied by filepath_template for all .bgeo.sc files,
@@ -398,11 +420,7 @@ def stitch_bgeo_clips(
         if frame_range is None:
             # _scan_directory raises with a cause-specific message when it finds
             # nothing, so frame_map is non-empty here.
-            # Scan the directory USD would resolve the template's files from.
-            scan_dir = anchor_to_output(os.path.dirname(filepath_template) or ".", output_path)
-            frame_map = _scan_directory(
-                os.path.join(scan_dir, os.path.basename(filepath_template))
-            )
+            frame_map = _scan_directory(_scan_template(filepath_template, output_path))
             sorted_frames = sorted(frame_map.keys())
             frame_range = (sorted_frames[0], sorted_frames[-1])
             filepaths = [frame_map[f] for f in sorted_frames]
