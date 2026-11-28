@@ -281,12 +281,16 @@ def read_bgeo_clip_metadata(data: bytes) -> dict:
                     if name is None:
                         continue
 
-                    if sname == "globalattributes":
-                        if name == "usdconfigpathprefix" and isinstance(strings, list) and strings:
-                            primpath = strings[0]
-                        elif name == "usdconfigsampleframe" and isinstance(strings, list) and strings:
-                            try: sample_frame = int(strings[0])
-                            except (ValueError, TypeError): pass
+                    if sname in ("globalattributes", "detailattributes"):
+                        if name == "usdconfigpathprefix":
+                            if isinstance(strings, list) and strings:
+                                primpath = strings[0]
+                        elif name == "usdconfigsampleframe":
+                            if isinstance(strings, list) and strings:
+                                try: sample_frame = int(strings[0])
+                                except (ValueError, TypeError): pass
+                        elif size is not None and storage is not None:
+                            detail_attribs.append((name, size, storage))
                     elif sname == "primitiveattributes":
                         if name == "path" and isinstance(strings, list):
                             seen: set[str] = set()
@@ -302,10 +306,6 @@ def read_bgeo_clip_metadata(data: bytes) -> dict:
                     elif sname == "vertexattributes":
                         if size is not None and storage is not None:
                             vertex_attribs.append((name, size, storage))
-                    elif sname == "detailattributes":
-                        if name not in ("usdconfigpathprefix", "usdconfigsampleframe"):
-                            if size is not None and storage is not None:
-                                detail_attribs.append((name, size, storage))
             break
     except (ParseError, struct.error):
         pass

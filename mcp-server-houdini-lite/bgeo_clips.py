@@ -19,7 +19,7 @@ from pathlib import Path
 from pxr import Usd, UsdGeom, Sdf
 
 from bgeo_reader import BJSON_MAGIC, read_bgeo_clip_metadata
-from usd_clips import release_clip_outputs, reserve_clip_outputs
+from usd_clips import release_clip_outputs, reserve_clip_outputs, resolve_filepath
 
 
 # ---------------------------------------------------------------------------
@@ -50,20 +50,6 @@ def _read_meta(path: str) -> dict:
     """Decompress and parse clip metadata from a single .bgeo.sc file."""
     data = _decompress_bgeo(path)
     return read_bgeo_clip_metadata(data)
-
-
-def _resolve_frame(template: str, frame: int) -> str:
-    """Resolve a per-frame path template (supports {frame:Nd} and $FN)."""
-    houdini_pat = re.compile(r'\$F(\d*)')
-    def _sub(m):
-        pad = int(m.group(1)) if m.group(1) else 1
-        return f"{frame:0{pad}d}"
-    resolved = houdini_pat.sub(_sub, template)
-    try:
-        resolved = resolved.format(frame=frame)
-    except KeyError:
-        pass
-    return resolved
 
 
 _FRAME_TOKEN_RE = re.compile(r"\{frame(?::[^}]*)?\}|\$F\d*")
@@ -401,6 +387,12 @@ def stitch_bgeo_clips(
     """
     if not math.isfinite(fps) or fps <= 0:
         raise BgeoClipsError(f"fps must be a finite positive number, got: {fps!r}")
+    # The name is written into the USDA text as a bare dictionary key.
+    if not Sdf.Path.IsValidIdentifier(clip_set):
+        raise BgeoClipsError(
+            f"clip_set must be a valid USD identifier (letters, digits, "
+            f"underscores; cannot start with a digit), got: {clip_set!r}"
+        )
 
     out_dir, topology_path, manifest_path, reserved = reserve_clip_outputs(
         output_path, gen_topology, gen_manifest, BgeoClipsError
@@ -426,7 +418,7 @@ def stitch_bgeo_clips(
                     f"invalid frame_range: start ({frame_range[0]}) > end ({frame_range[1]})"
                 )
             all_frames = list(range(frame_range[0], frame_range[1] + 1))
-            filepaths = [_resolve_frame(filepath_template, f) for f in all_frames]
+            filepaths = [resolve_filepath(filepath_template, f) for f in all_frames]
             file_frames = all_frames
 
         if not file_frames:
@@ -447,7 +439,7 @@ def stitch_bgeo_clips(
             probe_path = probe_file
             print(f"[INFO] Probe file (explicit): {probe_path}")
         elif probe_frame is not None:
-            probe_path = _resolve_frame(filepath_template, probe_frame)
+            probe_path = resolve_filepath(filepath_template, probe_frame)
             if not os.path.exists(probe_path):
                 raise FileNotFoundError(f"probe frame file not found: {probe_path}")
             print(f"[INFO] Probe frame: {probe_frame}  ({probe_path})")
@@ -537,7 +529,7 @@ def stitch_bgeo_clips(
         if auto_detected_frame_range:
             filepaths = [frame_map[f] for f in file_frames]
         else:
-            filepaths = [_resolve_frame(filepath_template, f) for f in file_frames]
+            filepaths = [resolve_filepath(filepath_template, f) for f in file_frames]
 
         print(f"[INFO] Scene frames: {scene_frames[0]}–{scene_frames[-1]}  ({len(scene_frames)} frames)")
 

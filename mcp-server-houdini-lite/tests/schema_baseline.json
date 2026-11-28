@@ -366,7 +366,7 @@
     }
   },
   "usd_stitch_clips": {
-    "description": "Stitch per-frame USD cache files into a single USD Value Clips stage. Automatically generates topology.usd and manifest.usd alongside the output. Supports frame looping, custom clip sets, and auto-detection of animated child prims.",
+    "description": "Stitch per-frame USD cache files into a single USD Value Clips stage. Automatically generates topology.usd and manifest.usd alongside the output. Supports frame looping, custom clip sets, and reports which child prims are animated.",
     "input_schema": {
       "type": "object",
       "required": [
@@ -441,7 +441,7 @@
         },
         "auto_detect_prim": {
           "type": "boolean",
-          "description": "Recursively detect animated child prims. Default: true",
+          "description": "Report the animated child prims under primpath in 'animated_prims'. Informational only: the clips always target primpath / clip_primpath. Default: true",
           "default": true
         },
         "fps": {

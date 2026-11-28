@@ -162,7 +162,7 @@ def usd_read_layer_dependencies(
     path: Annotated[str, Field(min_length=1, description="Absolute path to a USD file")],
     limit: Annotated[int, Field(ge=0, description="Maximum number of records to return (default 500)")] = 500,
 ) -> dict:
-    """List every USD layer a scene depends on, following sublayers, references and payloads transitively. Use this to answer 'which files does this shot need' — for packaging, transfer, or auditing broken paths. Each record gives the authored asset_path, the absolute resolved_path, a resolved state ('ok', 'missing', 'uri', 'expression'), its depth, and introduced_by: the layer that declares it, which is where a broken path has to be fixed. A resolver URI or an unexpanded expression variable reports resolved_path null and is not recursed into. Differs from usd_read_composition_arcs, which reads only what a single layer declares, grouped by arc type."""
+    """List every USD layer a scene depends on, following sublayers, references and payloads transitively. Use this to answer 'which files does this shot need' — for packaging, transfer, or auditing broken paths. Each record gives the authored asset_path, the absolute resolved_path, a resolved state ('ok', 'missing', 'unreadable', 'uri', 'expression'), its depth, and introduced_by: the layer that declares it, which is where a broken path has to be fixed. A resolver URI or an unexpanded expression variable reports resolved_path null and is not recursed into. Differs from usd_read_composition_arcs, which reads only what a single layer declares, grouped by arc type."""
     try:
         return read_layer_dependencies(path, limit=limit)
     except (FileNotFoundError, UsdOpenError) as e:
@@ -173,7 +173,7 @@ def usd_read_render_settings(
     path: Annotated[str, Field(min_length=1, description="Absolute path to a USD file")],
     load_payloads: Annotated[bool, Field(description="Load USD payloads. Required if the render prims are defined inside a payload. Default: false.")] = False,
 ) -> dict:
-    """Find the RenderSettings and RenderProduct prims in a USD scene and report what a render driven by each would actually use: resolution, camera, product names and paths, AOVs (RenderVars), and any renderer-specific settings such as karma:global:* that the scene authored. Each attribute says where its value came from — 'authored' on the prim, 'inherited' from the RenderSettings that targets the product, or 'fallback' meaning the schema default rather than scene data. That distinction matters because USD does not resolve the inheritance itself: an unauthored product resolution reads back as 2048x1080 regardless of its settings. Products are nested under the settings targeting them; products nothing targets appear in orphan_products. Payloads are not loaded by default, so render prims defined inside one are absent unless load_payloads is set."""
+    """Find the RenderSettings and RenderProduct prims in a USD scene and report what a render driven by each would actually use: resolution, camera, product names and paths, AOVs (RenderVars), and any renderer-specific settings such as karma:global:* that the scene authored. Each attribute says where its value came from — 'authored' on the prim, 'inherited' from the RenderSettings that targets the product, or 'fallback' meaning the schema default rather than scene data. That distinction matters because raw USD does not resolve the inheritance: read directly, an unauthored product resolution is 2048x1080 regardless of its settings. This tool resolves it and reports 'inherited'; only 'fallback' means nothing in the scene set the value. Products are nested under the settings targeting them; products nothing targets appear in orphan_products. Payloads are not loaded by default, so render prims defined inside one are absent unless load_payloads is set."""
     try:
         return read_render_settings(path, load_payloads=load_payloads)
     except (FileNotFoundError, UsdOpenError) as e:
@@ -265,10 +265,10 @@ def usd_stitch_clips(
     gen_topology: Annotated[bool, Field(description="Auto-generate topology.usd. Default: true")] = True,
     gen_manifest: Annotated[bool, Field(description="Auto-generate manifest.usd. Default: true")] = True,
     probe_frame: Annotated[int | None, Field(description="Frame used to generate topology/manifest. Defaults to first frame of frame_range.")] = None,
-    auto_detect_prim: Annotated[bool, Field(description="Recursively detect animated child prims. Default: true")] = True,
+    auto_detect_prim: Annotated[bool, Field(description="Report the animated child prims under primpath in 'animated_prims'. Informational only: the clips always target primpath / clip_primpath. Default: true")] = True,
     fps: Annotated[float | None, Field(gt=0, allow_inf_nan=False, description="Output stage FPS. Auto-detected from probe frame if omitted.")] = None,
 ) -> dict:
-    """Stitch per-frame USD cache files into a single USD Value Clips stage. Automatically generates topology.usd and manifest.usd alongside the output. Supports frame looping, custom clip sets, and auto-detection of animated child prims."""
+    """Stitch per-frame USD cache files into a single USD Value Clips stage. Automatically generates topology.usd and manifest.usd alongside the output. Supports frame looping, custom clip sets, and reports which child prims are animated."""
     try:
         return stitch_clips(
             filepath_template=filepath_template,
