@@ -68,7 +68,8 @@ def main():
             send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
                 "protocolVersion": "2025-11-25", "capabilities": {},
                 "clientInfo": {"name": "verify", "version": "0"}}})
-            read_until(1)
+            # The first launch syncs dependencies before server.py starts.
+            read_until(1, timeout=600)
             print("initialize OK")
 
             send({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})

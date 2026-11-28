@@ -32,7 +32,7 @@ Use `hrender` for batch rendering.
 
 ### USD Render with husk
 Use `husk` to render a `.usd`/`.usda`/`.usdc` stage via a Hydra delegate (Karma by default).
-- Example: `& "<HBIN>\husk.exe" --make-output-path -f 1 -n 10 -o '/render/out.$F4.exr' scene.usd` (`-n 10` = frame count, renders frames 1–10). Keep `$F4` in single quotes: PowerShell expands `$F4` inside double quotes or bare words, and husk receives `/render/out..exr`.
+- Example: `& "<HBIN>\husk.exe" --make-output-path -f 1 -n 10 -o '/render/out.$F4.exr' scene.usd` (`-n 10` = frame count, renders frames 1–10). Keep `$F4` in single quotes: PowerShell expands `$F4` inside double quotes or bare words, and husk receives `/render/out..exr`. (Command Prompt does not expand it and keeps single quotes literally; use double quotes there.)
 - Pick a delegate with `-R` (e.g. `-R HdArnoldRendererPlugin`) and a specific `RenderSettings` with `--settings /Render/rendersettings`.
 - See [husk.md](references/husk.md) for the full flag list (frame range, output overrides, purpose/complexity, verbosity, threading, etc.).
 

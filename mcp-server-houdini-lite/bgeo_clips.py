@@ -398,7 +398,11 @@ def stitch_bgeo_clips(
         if frame_range is None:
             # _scan_directory raises with a cause-specific message when it finds
             # nothing, so frame_map is non-empty here.
-            frame_map = _scan_directory(anchor_to_output(filepath_template, out_dir))
+            # Scan the directory USD would resolve the template's files from.
+            scan_dir = anchor_to_output(os.path.dirname(filepath_template) or ".", output_path)
+            frame_map = _scan_directory(
+                os.path.join(scan_dir, os.path.basename(filepath_template))
+            )
             sorted_frames = sorted(frame_map.keys())
             frame_range = (sorted_frames[0], sorted_frames[-1])
             filepaths = [frame_map[f] for f in sorted_frames]
@@ -418,11 +422,11 @@ def stitch_bgeo_clips(
             raise BgeoClipsError("no frames resolved from frame_range")
 
         # --- 2. Validate files ---
-        # Relative paths are written as given and resolve against the output
-        # layer, so that is where they are checked.
+        # Paths are written as given; they are checked where USD will resolve
+        # them from the output layer.
         missing = [
-            anchor_to_output(p, out_dir) for p in filepaths
-            if not os.path.exists(anchor_to_output(p, out_dir))
+            anchor_to_output(p, output_path) for p in filepaths
+            if not os.path.exists(anchor_to_output(p, output_path))
         ]
         if missing:
             msg = f"[WARNING] {len(missing)} file(s) missing"
@@ -447,12 +451,12 @@ def stitch_bgeo_clips(
                     )
                 probe_path = frame_map[probe_frame]
             else:
-                probe_path = anchor_to_output(resolve_filepath(filepath_template, probe_frame), out_dir)
+                probe_path = anchor_to_output(resolve_filepath(filepath_template, probe_frame), output_path)
             if not os.path.exists(probe_path):
                 raise FileNotFoundError(f"probe frame file not found: {probe_path}")
             print(f"[INFO] Probe frame: {probe_frame}  ({probe_path})")
         else:
-            probe_path = anchor_to_output(filepaths[0], out_dir)
+            probe_path = anchor_to_output(filepaths[0], output_path)
             print(f"[INFO] Probe frame: {file_frames[0]} (default — first frame)")
 
         # --- 4. Auto-detect primpath ---

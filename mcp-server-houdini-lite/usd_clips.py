@@ -11,7 +11,7 @@ import math
 import os
 import re
 
-from pxr import Sdf, Tf, Usd
+from pxr import Ar, Sdf, Tf, Usd
 
 # ---------------------------------------------------------------------------
 # Exceptions
@@ -230,36 +230,51 @@ def release_clip_outputs(reserved: list[str]) -> None:
 # Topology generator
 # ---------------------------------------------------------------------------
 
-def anchor_to_output(path: str, out_dir: str) -> str:
-    """Where USD will look for a clip path once it is written into the output.
+_URI_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]+:")
 
-    A relative asset path in a layer is anchored at that layer's directory, so a
-    relative template has to be checked against the output directory, not the
-    server's working directory. The string written into the output stays as the
-    caller gave it; only the existence check and the probe use this.
+
+def anchor_to_output(path: str, output_path: str) -> str:
+    """Where USD will find a clip path once it is written into output_path.
+
+    The asset resolver decides, so it is asked directly: "./" and "../" paths
+    anchor at the output layer's directory; a bare relative path is a search
+    path, found beside the output if it exists there and otherwise through the
+    working directory and resolver search paths. The string written into the
+    output stays as the caller gave it; only the existence check and the probe
+    use this. An unresolved path comes back as the identifier USD would try.
     """
-    return path if os.path.isabs(path) else os.path.normpath(os.path.join(out_dir, path))
+    resolver = Ar.GetResolver()
+    identifier = resolver.CreateIdentifier(path, Ar.ResolvedPath(os.path.abspath(output_path)))
+    resolved = resolver.Resolve(identifier)
+    return str(resolved) if resolved else identifier
 
 
 def _rebased_asset_value(value, attr, dst_dir: str):
-    """Rewrite anchored relative asset paths so they still resolve from dst_dir.
+    """Rewrite asset paths that depend on the probe layer's location so they
+    still resolve from dst_dir.
 
-    The topology layer lives beside the output, not beside the probe frame, so
-    an authored "./texture.png" would otherwise point somewhere else. Only
-    "./" and "../" paths are rewritten: absolute paths, search paths and
-    resolver URIs mean the same thing from any layer.
+    The topology layer lives beside the output, not beside the probe frame.
+    "./" and "../" paths are always anchored at the authoring layer, and a bare
+    search path is too when the file sits beside that layer; the resolver says
+    which. Absolute paths, resolver URIs and search paths found elsewhere mean
+    the same thing from any layer and are left alone.
     """
     authoring = next((s.layer for s in attr.GetPropertyStack() if s.HasDefaultValue()), None)
+    resolver = Ar.GetResolver()
 
     def rebase(asset):
-        if authoring is None or not asset.path.startswith(("./", "../")):
+        path = asset.path
+        if (authoring is None or not path or os.path.isabs(path)
+                or _URI_SCHEME_RE.match(path)):
             return asset
-        absolute = authoring.ComputeAbsolutePath(asset.path)
+        anchored = resolver.CreateIdentifier(path, Ar.ResolvedPath(authoring.realPath))
+        if anchored == path:
+            return asset
         try:
-            rel = os.path.relpath(absolute, dst_dir).replace("\\", "/")
+            rel = os.path.relpath(anchored, dst_dir).replace("\\", "/")
         except ValueError:
             # Different drives on Windows: no relative path exists.
-            return Sdf.AssetPath(absolute.replace("\\", "/"))
+            return Sdf.AssetPath(anchored.replace("\\", "/"))
         return Sdf.AssetPath(rel if rel.startswith("../") else "./" + rel)
 
     if isinstance(value, Sdf.AssetPath):
@@ -299,6 +314,9 @@ def generate_topology(
         print(f"[WARNING] Topology: prim {clip_primpath} not found — skipping topology generation.")
         return
 
+    src_root_path = Sdf.Path(clip_primpath)
+    dst_root_path = Sdf.Path(stage_primpath)
+
     def copy_prim(src_prim, dst_path):
         dst_prim = topo_stage.DefinePrim(dst_path, src_prim.GetTypeName())
 
@@ -318,14 +336,16 @@ def generate_topology(
 
         for rel in src_prim.GetRelationships():
             dst_rel = dst_prim.CreateRelationship(rel.GetName(), custom=rel.IsCustom())
-            targets = rel.GetTargets()
+            # Targets inside the copied subtree move with it; targets outside
+            # it are left alone.
+            targets = [t.ReplacePrefix(src_root_path, dst_root_path) for t in rel.GetTargets()]
             if targets:
                 dst_rel.SetTargets(targets)
 
         for child in src_prim.GetChildren():
             copy_prim(child, dst_path.AppendChild(child.GetName()))
 
-    copy_prim(src_root, Sdf.Path(stage_primpath))
+    copy_prim(src_root, dst_root_path)
 
     top = Sdf.Path(stage_primpath).GetPrefixes()[0]
     topo_stage.SetDefaultPrim(topo_stage.GetPrimAtPath(top))
@@ -438,7 +458,7 @@ def stitch_clips(
         # The authored strings go into the output as given; existence and the
         # probe are checked where USD will look for them, relative to the output.
         filepaths = [resolve_filepath(filepath_template, f) for f in range(frame_range[0], frame_range[1] + 1)]
-        checked_paths = [anchor_to_output(p, out_dir) for p in filepaths]
+        checked_paths = [anchor_to_output(p, output_path) for p in filepaths]
         missing = validate_files(checked_paths, strict=strict)
 
         # --- 3. Determine probe frame path ---
@@ -448,7 +468,7 @@ def stitch_clips(
                     f"probe_frame {probe_frame} is outside frame_range "
                     f"{frame_range[0]}–{frame_range[1]}."
                 )
-            probe_path = anchor_to_output(resolve_filepath(filepath_template, probe_frame), out_dir)
+            probe_path = anchor_to_output(resolve_filepath(filepath_template, probe_frame), output_path)
             if not os.path.exists(probe_path):
                 raise FileNotFoundError(f"probe frame file does not exist: {probe_path}")
             print(f"[INFO] Probe frame  : {probe_frame}  ({probe_path})")

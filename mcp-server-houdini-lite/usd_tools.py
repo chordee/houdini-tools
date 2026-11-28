@@ -1197,9 +1197,12 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
             # rewrites "omniverse://server/a.usd" as "omniverse:/server/a.usd",
             # losing a slash — reporting that as a resolved path would invent a
             # location the resolver never named, and opening it fails, so the
-            # layer would also be blamed as missing.
-            if _URI_SCHEME_RE.match(dep) or "`" in dep or "${" in dep:
-                state = "uri" if _URI_SCHEME_RE.match(dep) else "expression"
+            # layer would also be blamed as missing. Format arguments are split
+            # off first: "a.usd:SDF_FORMAT_ARGS:x=y" is a layer identifier, and
+            # everything up to its first colon would otherwise pass for a scheme.
+            outer, format_args = Sdf.Layer.SplitIdentifier(dep)
+            if _URI_SCHEME_RE.match(outer) or "`" in outer or "${" in outer:
+                state = "uri" if _URI_SCHEME_RE.match(outer) else "expression"
                 if dep in visited:
                     continue
                 visited.add(dep)
@@ -1212,7 +1215,7 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
                 })
                 continue
 
-            absolute = _norm(layer.ComputeAbsolutePath(dep))
+            absolute = _norm(layer.ComputeAbsolutePath(outer))
             # A file that is there but that USD cannot open — a .bgeo.sc
             # referenced without Houdini's file format plugin, or a corrupt
             # layer — raises instead of returning None. It is neither missing
@@ -1220,7 +1223,9 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
             # A concurrent opener of the same broken layer gets None rather than
             # the parse error, so None is classified by existence as well.
             try:
-                sub = Sdf.Layer.FindOrOpen(absolute)
+                sub = Sdf.Layer.FindOrOpen(
+                    Sdf.Layer.CreateIdentifier(absolute, format_args) if format_args else absolute
+                )
             except Tf.ErrorException:
                 sub = None
             if sub is not None:
@@ -1228,6 +1233,8 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
             else:
                 state = "unreadable" if Path(absolute).is_file() else "missing"
             key = _norm(sub.realPath) if (sub is not None and sub.realPath) else absolute
+            if format_args:
+                key = Sdf.Layer.CreateIdentifier(key, format_args)
             if key in visited:
                 continue
             visited.add(key)

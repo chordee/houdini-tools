@@ -60,15 +60,14 @@ def stitch_vdb_volume_usd(
             f"got {volume_name!r}"
         )
 
-    # Paths are written as given; a relative one resolves against the output
-    # layer, so existence and the probe are checked there.
-    out_dir = os.path.dirname(os.path.abspath(output_path))
+    # Paths are written as given; existence and the probe are checked where
+    # USD will resolve them from the output layer.
     file_frames = list(range(start, end + 1))
     file_paths  = [resolve_filepath(filepath_template, f) for f in file_frames]
     missing = [
-        {"frame": f, "path": anchor_to_output(p, out_dir)}
+        {"frame": f, "path": anchor_to_output(p, output_path)}
         for f, p in zip(file_frames, file_paths)
-        if not Path(anchor_to_output(p, out_dir)).exists()
+        if not Path(anchor_to_output(p, output_path)).exists()
     ]
     if missing and strict:
         raise VdbStitchError(
@@ -89,7 +88,7 @@ def stitch_vdb_volume_usd(
             f"probe_frame {probe_frame} is outside frame_range "
             f"[{start}, {end}]"
         )
-    probe_path = anchor_to_output(resolve_filepath(filepath_template, probe_frame), out_dir)
+    probe_path = anchor_to_output(resolve_filepath(filepath_template, probe_frame), output_path)
     if not Path(probe_path).exists():
         raise VdbStitchError(
             f"probe file does not exist: {probe_path}"

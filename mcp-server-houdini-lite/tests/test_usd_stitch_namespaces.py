@@ -108,3 +108,79 @@ def test_relative_template_is_checked_where_usd_resolves_it(tmp_path, monkeypatc
 
     assert result["missing_files"] == []
     assert _points(out, "/Geo", 2)[0][0] == 2.0
+
+
+def test_bare_relative_template_is_found_through_the_working_directory(tmp_path, monkeypatch):
+    """A path without ./ is a search path: USD tries beside the output, then
+    the working directory, so the check must not insist on the output dir."""
+    _frames(tmp_path / "cache", "/Geo")
+    monkeypatch.chdir(tmp_path / "cache")
+    out = tmp_path / "shot" / "out.usda"
+
+    result = stitch_clips(
+        filepath_template="c.{frame}.usda",
+        primpath="/Geo",
+        output_path=str(out),
+        frame_range=(1, 2),
+        strict=True,
+        fps=24.0,
+    )
+
+    assert result["missing_files"] == []
+    assert _points(out, "/Geo", 2)[0][0] == 2.0
+
+
+def test_topology_rebases_a_search_path_texture_found_beside_the_probe(tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "texture.png").write_bytes(b"")
+    for f in (1, 2):
+        stage = Usd.Stage.CreateNew(str(cache / f"c.{f}.usda"))
+        mesh = UsdGeom.Mesh.Define(stage, "/Geo")
+        mesh.GetPointsAttr().Set([(float(f), 0.0, 0.0)], f)
+        tex = mesh.GetPrim().CreateAttribute("inputs:file", Sdf.ValueTypeNames.Asset)
+        tex.Set(Sdf.AssetPath("texture.png"))
+        stage.GetRootLayer().Save()
+    out = tmp_path / "shot" / "out.usda"
+
+    stitch_clips(
+        filepath_template=str(cache / "c.{frame}.usda"),
+        primpath="/Geo",
+        output_path=str(out),
+        frame_range=(1, 2),
+        fps=24.0,
+    )
+
+    stage = Usd.Stage.Open(str(out))
+    assert stage.GetPrimAtPath("/Geo").GetAttribute("inputs:file").Get().resolvedPath
+
+
+def test_topology_moves_internal_relationship_targets_with_the_subtree(tmp_path):
+    for f in (1, 2):
+        stage = Usd.Stage.CreateNew(str(tmp_path / f"c.{f}.usda"))
+        inst = UsdGeom.PointInstancer.Define(stage, "/Src/Geo")
+        UsdGeom.Xform.Define(stage, "/Src/Geo/Prototypes/P")
+        inst.GetPrototypesRel().AddTarget("/Src/Geo/Prototypes/P")
+        inst.GetPositionsAttr().Set([(float(f), 0.0, 0.0)], f)
+        UsdGeom.Xform.Define(stage, "/Elsewhere")
+        inst.GetPrim().CreateRelationship("external").AddTarget("/Elsewhere")
+        stage.GetRootLayer().Save()
+    out = tmp_path / "out.usda"
+
+    stitch_clips(
+        filepath_template=str(tmp_path / "c.{frame}.usda"),
+        primpath="/Shot/Geo",
+        clip_primpath="/Src/Geo",
+        output_path=str(out),
+        frame_range=(1, 2),
+        fps=24.0,
+    )
+
+    topo = Sdf.Layer.FindOrOpen(str(tmp_path / "out.topology.usda"))
+    spec = topo.GetPrimAtPath("/Shot/Geo")
+    assert list(spec.relationships["prototypes"].targetPathList.explicitItems) == [
+        Sdf.Path("/Shot/Geo/Prototypes/P")
+    ]
+    assert list(spec.relationships["external"].targetPathList.explicitItems) == [
+        Sdf.Path("/Elsewhere")
+    ]

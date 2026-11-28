@@ -136,3 +136,16 @@ def test_export_claims_the_output_path_at_write_time(tmp_path):
         usd_tools._save_or_export(source, str(tmp_path / "src.usda"), str(taken))
 
     assert taken.read_text(encoding="utf-8") == "#usda 1.0\n"
+
+
+def test_dependency_with_format_arguments_is_a_layer_not_a_uri(tmp_path):
+    Sdf.Layer.CreateNew(str(tmp_path / "a.usda")).Save()
+    root = Sdf.Layer.CreateNew(str(tmp_path / "root.usda"))
+    root.subLayerPaths.append("a.usda:SDF_FORMAT_ARGS:foo=bar")
+    root.Save()
+
+    deps = read_layer_dependencies(str(tmp_path / "root.usda"))["dependencies"]
+
+    assert [(d["asset_path"], d["resolved"]) for d in deps] == [
+        ("a.usda:SDF_FORMAT_ARGS:foo=bar", "ok")
+    ]
