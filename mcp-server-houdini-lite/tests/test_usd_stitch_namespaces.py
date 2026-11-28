@@ -184,3 +184,28 @@ def test_topology_moves_internal_relationship_targets_with_the_subtree(tmp_path)
     assert list(spec.relationships["external"].targetPathList.explicitItems) == [
         Sdf.Path("/Elsewhere")
     ]
+
+
+def test_topology_keeps_applied_api_schemas_and_their_fallbacks(tmp_path):
+    """Only authored attributes are copied, so an applied API schema has to
+    come along for its unauthored attributes to read their fallbacks."""
+    for f in (1, 2):
+        stage = Usd.Stage.CreateNew(str(tmp_path / f"c.{f}.usda"))
+        mesh = UsdGeom.Mesh.Define(stage, "/Geo")
+        mesh.GetPointsAttr().Set([(float(f), 0.0, 0.0)], f)
+        UsdGeom.MotionAPI.Apply(mesh.GetPrim())
+        stage.GetRootLayer().Save()
+    out = tmp_path / "out.usda"
+
+    stitch_clips(
+        filepath_template=str(tmp_path / "c.{frame}.usda"),
+        primpath="/Geo",
+        output_path=str(out),
+        frame_range=(1, 2),
+        fps=24.0,
+    )
+
+    stage = Usd.Stage.Open(str(out))
+    prim = stage.GetPrimAtPath("/Geo")
+    assert prim.HasAPI(UsdGeom.MotionAPI)
+    assert prim.GetAttribute("motion:blurScale").Get() == 1.0

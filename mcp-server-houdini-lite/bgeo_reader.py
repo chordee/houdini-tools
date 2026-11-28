@@ -179,6 +179,8 @@ class _BJsonReader:
             d = {}
             while self._peek_value() != _JID_MAP_END:
                 k = self.read()
+                if not isinstance(k, str):
+                    raise ParseError(f"map key is {type(k).__name__}, not a string, at byte {self.pos}")
                 d[k] = self.read()
             self.pos += 1
             return d
@@ -233,7 +235,7 @@ def _parse_bjson(data: bytes) -> BgeoHeader:
     reader = _BJsonReader(data, pos)
     npoints = nprims = 0
     try:
-        while reader.pos < len(data) and data[reader.pos] != 0x5d:
+        while reader._peek_value() != _JID_ARRAY_END:
             key = reader.read()
             val = reader.read()
             if key == "pointcount": npoints = int(val)
@@ -330,7 +332,7 @@ def read_bgeo_clip_metadata(data: bytes) -> dict:
     detail_attribs: list[tuple] = []
 
     try:
-        while reader.pos < len(data) and data[reader.pos] != 0x5d:
+        while reader._peek_value() != _JID_ARRAY_END:
             key = reader.read()
             val = reader.read()
             if key != "attributes":
@@ -443,7 +445,7 @@ def _inspect_bjson(data: bytes) -> dict:
     attribs: dict = {"point": [], "prim": [], "vertex": [], "detail": []}
 
     try:
-        while reader.pos < len(data) and data[reader.pos] != 0x5d:
+        while reader._peek_value() != _JID_ARRAY_END:
             key = reader.read()
             val = reader.read()
 

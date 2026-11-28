@@ -89,3 +89,29 @@ def test_clip_metadata_types_string_attributes_as_strings():
 
     assert ("name", 1, "string") in meta["point_attribs"]
     assert ("shop_materialpath", 1, "string") in meta["prim_attribs"]
+
+
+def _stream(body: bytes) -> bytes:
+    """A BJSON stream with Houdini's magic, as read_first_chunk returns it."""
+    return b"\x7fNSJb" + body
+
+
+def _s(text: str) -> bytes:
+    data = text.encode("ascii")
+    return b"\x27" + bytes([len(data)]) + data
+
+
+def test_header_without_its_closing_token_is_incomplete():
+    """A chunk can end right after a whole key/value pair; running out of
+    data there is still running out of data."""
+    got = parse_inspect(_stream(b"[" + _s("fileversion") + _s("22.0.429")))
+
+    assert got["fileversion"] == "22.0.429"
+    assert got["complete"] is False
+
+
+def test_non_string_map_key_is_a_parse_error_not_a_crash():
+    got = parse_inspect(_stream(b"[" + _s("info") + b"{[]\x00}" + b"]"))
+
+    assert got["complete"] is False
+    assert "map key" in got["incomplete_reason"]

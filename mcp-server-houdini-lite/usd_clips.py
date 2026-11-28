@@ -125,7 +125,7 @@ def find_all_animated_prims(probe_frame_path: str, root_primpath: str) -> list[s
     animated_prims = []
 
     def walk(prim):
-        animated_attrs = [a for a in prim.GetAuthoredAttributes() if a.GetNumTimeSamples() > 0]
+        animated_attrs = [a for a in prim.GetAttributes() if a.GetNumTimeSamples() > 0]
         if animated_attrs:
             path = str(prim.GetPath())
             animated_prims.append(path)
@@ -336,6 +336,11 @@ def generate_topology(
     # grow to seconds per thousand prims.
     def copy_prim(src_prim, dst_path):
         dst_spec = _define_prim_spec(topo_layer, dst_path, src_prim.GetTypeName())
+        # Applied API schemas carry their own fallbacks; with them in place,
+        # an attribute nobody authored resolves the same as in the source.
+        applied = src_prim.GetAppliedSchemas()
+        if applied:
+            dst_spec.SetInfo("apiSchemas", Sdf.TokenListOp.CreateExplicit(applied))
 
         # Authored attributes only: a schema attribute nobody set reads back
         # its fallback, and copying that would author an opinion the source
@@ -404,7 +409,9 @@ def generate_manifest(
         nonlocal animated_count
         dst_spec = _define_prim_spec(mfst_layer, src_prim.GetPath(), src_prim.GetTypeName())
 
-        for attr in src_prim.GetAuthoredAttributes():
+        # All attributes, not only authored ones: samples supplied by value
+        # clips have no property spec in the layer stack.
+        for attr in src_prim.GetAttributes():
             if attr.GetNumTimeSamples() > 0:
                 Sdf.AttributeSpec(
                     dst_spec,
