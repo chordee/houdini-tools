@@ -688,7 +688,7 @@ An attribute's default value and its time samples are both reported — one reco
 
 #### `usd_read_layer_dependencies`
 
-Follows sublayers, references and payloads **transitively** and lists every USD layer the scene needs. Use this for packaging, transfer, or auditing broken paths.
+Follows sublayers, references, payloads and Value Clips (each clip layer and the manifest) **transitively**, including arcs authored inside variants, and lists every USD layer the scene needs. Template clips (`templateAssetPath`) name a pattern rather than files and are not expanded. Use this for packaging, transfer, or auditing broken paths.
 
 **How this differs from `usd_read_composition_arcs`.** They overlap on the direct dependencies and neither replaces the other:
 
