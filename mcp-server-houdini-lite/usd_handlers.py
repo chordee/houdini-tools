@@ -73,22 +73,24 @@ def usd_read_layer_metadata(
 def usd_read_hierarchy(
     path: Annotated[str, Field(min_length=1, description="Absolute path to a USD file")],
     max_depth: Annotated[int, Field(description="Maximum hierarchy depth to return (0 = unlimited, 1 = root prims only, etc.)")] = 0,
+    limit: Annotated[int, Field(ge=0, description="Maximum number of prims to return (default 1000). prim_count, total_prim_count and truncated report what was cut.")] = 1000,
 ) -> dict:
     """Read the prim hierarchy from a single USD layer without composition. References, sublayers, and payloads are NOT resolved — only prims defined directly in this file are returned. Fastest option for a quick structural overview of one file."""
     try:
-        return read_layer_hierarchy(path, max_depth=max_depth)
-    except (FileNotFoundError, UsdOpenError) as e:
+        return read_layer_hierarchy(path, max_depth=max_depth, limit=limit)
+    except (FileNotFoundError, UsdOpenError, ValueError) as e:
         raise _usd_error(e) from e
 
 
 def usd_read_hierarchy_composed(
     path: Annotated[str, Field(min_length=1, description="Absolute path to a USD file")],
     max_depth: Annotated[int, Field(description="Maximum hierarchy depth to return (0 = unlimited)")] = 0,
+    limit: Annotated[int, Field(ge=0, description="Maximum number of prims to return (default 1000). prim_count, total_prim_count and truncated report what was cut.")] = 1000,
 ) -> dict:
     """Read the fully composed USD prim hierarchy, resolving all references and sublayers. Payloads are intentionally not loaded to keep memory usage low. Use this when you need to see the complete scene structure across multiple referenced files."""
     try:
-        return read_composed_hierarchy(path, max_depth=max_depth)
-    except (FileNotFoundError, UsdOpenError) as e:
+        return read_composed_hierarchy(path, max_depth=max_depth, limit=limit)
+    except (FileNotFoundError, UsdOpenError, ValueError) as e:
         raise _usd_error(e) from e
 
 
@@ -105,11 +107,12 @@ def usd_read_composition_arcs(
 def usd_read_cameras(
     path: Annotated[str, Field(min_length=1, description="Absolute path to a USD file (.usd, .usda, .usdc, .usdz)")],
     frame: Annotated[float | None, Field(description="Time code (frame number) at which to evaluate time-sampled attributes. Omit to use the default (static) value.")] = None,
+    limit: Annotated[int, Field(ge=0, description="Maximum number of cameras to return (default 200). camera_count, total_camera_count and truncated report what was cut.")] = 200,
 ) -> dict:
     """Find all Camera prims in a USD scene and read their lens and projection attributes (focalLength, aperture, clippingRange, fStop, focusDistance, projection, shutter). The stage is fully composed — references and sublayers are resolved — but payloads are not loaded. Use this to inspect camera settings from any USD file."""
     try:
-        return read_cameras(path, frame=frame)
-    except (FileNotFoundError, UsdOpenError) as e:
+        return read_cameras(path, frame=frame, limit=limit)
+    except (FileNotFoundError, UsdOpenError, ValueError) as e:
         raise _usd_error(e) from e
 
 

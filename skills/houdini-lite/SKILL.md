@@ -49,6 +49,8 @@ MCP tools for inspecting `.bgeo.sc` geometry caches and USD scene files, plus a 
 ## Behavioral Rules
 
 - **`usd_read_cameras`** — always compute and report the aperture ratio (`horizontal_aperture / vertical_aperture`) so the user sees the aspect (16:9 ≈ 1.778, 2.39:1, etc.) at a glance.
+- **`bgeo_inspect` → check `complete`.** It reads only the first Blosc chunk; on a large cache that chunk can end inside the header. Then `complete` is false, attributes with `size` / `storage` null came from `attribute_summary`, and `prim_types` / `prim_paths` may be partial. Say so instead of presenting the lists as the whole file.
+- **Hierarchy and camera reads are capped** (`limit`, default 1000 prims / 200 cameras). When `truncated` is true, report `total_prim_count` / `total_camera_count` and narrow with `max_depth` or a smaller subtree rather than raising the limit by default.
 - **Write tools** intentionally return a concise summary only. For details (animated prims, attribute tables), follow up with the read tools.
 - **`usd_replace_anchors`** does pure string replacement on `assetPath`; `primPath`, `layerOffset`, and `customData` are preserved. Keys in the `replacements` map must match the stored strings character-for-character — call `usd_read_composition_arcs` first to capture them.
 - **Prims inside payloads** are not visible to `usd_read_prim_attributes` / `usd_read_attribute_value` unless `load_payloads: true` is passed.

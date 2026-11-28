@@ -147,7 +147,7 @@ def bgeo_stitch_usd_clips(
 def bgeo_inspect(
     path: Annotated[str, Field(min_length=1, description="Absolute path to a .bgeo.sc file")],
 ) -> dict:
-    """Inspect a Houdini .bgeo.sc geometry cache file and return rich metadata without loading the full geometry. Returns point/prim/vertex counts, all attribute definitions (name, size, storage, values) for all four scopes (point, prim, vertex, detail), primitive types, prim paths, and file info (software, date, timetocook, attribute_summary). Reads only the first Blosc chunk — fast even for multi-GB files."""
+    """Inspect a Houdini .bgeo.sc geometry cache file and return rich metadata without loading the full geometry. Returns point/prim/vertex counts, all attribute definitions (name, size, storage, values) for all four scopes (point, prim, vertex, detail), primitive types, prim paths, and file info (software, date, timetocook, attribute_summary). Reads only the first Blosc chunk — fast even for multi-GB files. When that chunk ends before the file header does, 'complete' is false and 'incomplete_reason' says so: attributes then listed with size and storage null were taken from attribute_summary, and prim types and paths may be partial."""
     try:
         raw = read_first_chunk(path)
         result = parse_inspect(raw)
