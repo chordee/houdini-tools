@@ -10,7 +10,7 @@ from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
 CMD = [
-    "uv", "run", "--no-sync",
+    "uv", "run",
     "--directory", str(SERVER_DIR),
     "server.py",
 ]
@@ -24,6 +24,7 @@ def main():
             stdout=subprocess.PIPE,
             stderr=stderr_file,
             text=True,
+            encoding="utf-8",
             bufsize=1,
         )
         stdout_lines = queue.Queue()

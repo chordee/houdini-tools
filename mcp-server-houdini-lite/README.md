@@ -1170,7 +1170,6 @@ Add the following to your `claude_desktop_config.json`:
       "command": "uv",
       "args": [
         "run",
-        "--no-sync",
         "--directory",
         "/path/to/mcp-server-houdini-lite",
         "server.py"
