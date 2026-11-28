@@ -29,9 +29,10 @@ python_version = "3.11"
 files = ["."]
 exclude = ['^\.venv/']
 
-# pxr and blosc ship no type information; treat them as Any.
+# pxr and blosc ship no type information; treat them as Any. hou exists only
+# under hython, for the fixture generator.
 [[tool.mypy.overrides]]
-module = ["pxr", "pxr.*", "blosc"]
+module = ["pxr", "pxr.*", "blosc", "hou"]
 ignore_missing_imports = true
 follow_imports = "skip"
 

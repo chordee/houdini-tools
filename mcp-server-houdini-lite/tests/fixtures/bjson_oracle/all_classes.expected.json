@@ -1,0 +1,72 @@
+{
+ "npoints": 60,
+ "nprims": 20,
+ "nvertices": 60,
+ "prim_paths": [],
+ "attributes": {
+  "point": [
+   {
+    "name": "Cd",
+    "size": 3,
+    "kind": "float"
+   },
+   {
+    "name": "P",
+    "size": 3,
+    "kind": "float"
+   },
+   {
+    "name": "id",
+    "size": 1,
+    "kind": "int"
+   },
+   {
+    "name": "name",
+    "size": 1,
+    "kind": "string"
+   },
+   {
+    "name": "orient",
+    "size": 4,
+    "kind": "float"
+   }
+  ],
+  "prim": [
+   {
+    "name": "piece",
+    "size": 1,
+    "kind": "int"
+   },
+   {
+    "name": "shop_materialpath",
+    "size": 1,
+    "kind": "string"
+   }
+  ],
+  "vertex": [
+   {
+    "name": "uv",
+    "size": 3,
+    "kind": "float"
+   }
+  ],
+  "detail": [
+   {
+    "name": "frame",
+    "size": 1,
+    "kind": "int"
+   },
+   {
+    "name": "note",
+    "size": 1,
+    "kind": "string"
+   },
+   {
+    "name": "scale",
+    "size": 1,
+    "kind": "float"
+   }
+  ]
+ },
+ "houdini_version": "22.0.429"
+}

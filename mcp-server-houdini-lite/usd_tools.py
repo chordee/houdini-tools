@@ -321,7 +321,7 @@ def create_expressions_layer(
     }
 
 
-def read_layer_hierarchy(path: str, max_depth: int = 0) -> dict:
+def read_layer_hierarchy(path: str, max_depth: int = 0, limit: int = 1000) -> dict:
     """
     Read the prim hierarchy from a single USD layer without composition.
 
@@ -332,18 +332,22 @@ def read_layer_hierarchy(path: str, max_depth: int = 0) -> dict:
         path       — absolute path to a USD file
         max_depth  — maximum hierarchy depth to include (0 = unlimited).
                      Depth 1 = root prims, depth 2 = their children, etc.
+        limit      — cap on returned prims; total_prim_count reports the true total
 
     Returns a dict with keys:
-        path        — input file path
-        composed    — False
-        prim_count  — number of prims returned
-        prims       — list of {path, type, specifier, depth}
+        path             — input file path
+        composed         — False
+        prim_count       — number of prims returned
+        total_prim_count — prims found within max_depth, before `limit`
+        truncated        — whether `limit` cut the list short
+        prims            — list of {path, type, specifier, depth}
 
     Raises:
         FileNotFoundError  — file does not exist
         UsdOpenError       — file could not be opened as a USD layer
     """
     _assert_exists(path)
+    _validate_limit(limit)
     layer = _open_layer(path)
 
     prims = []
@@ -364,15 +368,23 @@ def read_layer_hierarchy(path: str, max_depth: int = 0) -> dict:
 
     layer.Traverse(layer.pseudoRoot.path, _visit)
 
+    # Traverse visits children before parents; report parents first.
+    prims.sort(key=lambda p: p["path"])
+    return _capped_prims(path, False, prims, limit)
+
+
+def _capped_prims(path: str, composed: bool, prims: list[dict], limit: int) -> dict:
     return {
-        "path":       path,
-        "composed":   False,
-        "prim_count": len(prims),
-        "prims":      prims,
+        "path":             path,
+        "composed":         composed,
+        "prim_count":       min(len(prims), limit),
+        "total_prim_count": len(prims),
+        "truncated":        len(prims) > limit,
+        "prims":            prims[:limit],
     }
 
 
-def read_composed_hierarchy(path: str, max_depth: int = 0) -> dict:
+def read_composed_hierarchy(path: str, max_depth: int = 0, limit: int = 1000) -> dict:
     """
     Read the full composed USD hierarchy with references and sublayers resolved.
 
@@ -381,18 +393,22 @@ def read_composed_hierarchy(path: str, max_depth: int = 0) -> dict:
     Args:
         path       — absolute path to a USD file
         max_depth  — maximum hierarchy depth to include (0 = unlimited)
+        limit      — cap on returned prims; total_prim_count reports the true total
 
     Returns a dict with keys:
-        path        — input file path
-        composed    — True
-        prim_count  — number of prims returned
-        prims       — list of {path, type, is_active, depth}
+        path             — input file path
+        composed         — True
+        prim_count       — number of prims returned
+        total_prim_count — prims found within max_depth, before `limit`
+        truncated        — whether `limit` cut the list short
+        prims            — list of {path, type, is_active, depth}
 
     Raises:
         FileNotFoundError  — file does not exist
         UsdOpenError       — stage could not be opened
     """
     _assert_exists(path)
+    _validate_limit(limit)
     stage = _open_stage(path, load=Usd.Stage.LoadNone)
 
     prims = []
@@ -408,12 +424,7 @@ def read_composed_hierarchy(path: str, max_depth: int = 0) -> dict:
             "depth":     depth,
         })
 
-    return {
-        "path":       path,
-        "composed":   True,
-        "prim_count": len(prims),
-        "prims":      prims,
-    }
+    return _capped_prims(path, True, prims, limit)
 
 
 # A resolver scheme, e.g. "omniverse://…" or "asset:library/model.usda". USD
@@ -601,7 +612,7 @@ def replace_anchors(path: str, replacements: dict[str, str]) -> dict:
     return {"path": path, "replaced": replaced, "total_replaced": len(replaced)}
 
 
-def read_cameras(path: str, frame: float | None = None) -> dict:
+def read_cameras(path: str, frame: float | None = None, limit: int = 200) -> dict:
     """
     Find all Camera prims in a fully composed USD stage and read their
     standard lens and projection attributes.
@@ -613,12 +624,15 @@ def read_cameras(path: str, frame: float | None = None) -> dict:
         path   — absolute path to a USD file
         frame  — time code to evaluate (e.g. 1001.0). If None, uses
                  Usd.TimeCode.Default() which returns the static/default value.
+        limit  — cap on returned cameras; total_camera_count reports the true total
 
     Returns a dict with keys:
-        path          — input file path
-        frame         — the frame used (null if default time was used)
-        camera_count  — number of Camera prims found
-        cameras       — list of camera dicts (see below)
+        path               — input file path
+        frame              — the frame used (null if default time was used)
+        camera_count       — number of cameras returned
+        total_camera_count — Camera prims found, before `limit`
+        truncated          — whether `limit` cut the list short
+        cameras            — list of camera dicts (see below)
 
     Each camera dict:
         prim_path                  — USD scene path
@@ -640,13 +654,18 @@ def read_cameras(path: str, frame: float | None = None) -> dict:
         UsdOpenError       — stage could not be opened
     """
     _assert_exists(path)
+    _validate_limit(limit)
     stage = _open_stage(path, load=Usd.Stage.LoadNone)
 
     time = Usd.TimeCode(frame) if frame is not None else Usd.TimeCode.Default()
-    cameras = []
+    cameras: list[dict] = []
+    total = 0
 
     for prim in stage.TraverseAll():
         if prim.GetTypeName() != "Camera":
+            continue
+        total += 1
+        if len(cameras) >= limit:
             continue
 
         cam = UsdGeom.Camera(prim)
@@ -674,10 +693,12 @@ def read_cameras(path: str, frame: float | None = None) -> dict:
         })
 
     return {
-        "path":         path,
-        "frame":        frame,
-        "camera_count": len(cameras),
-        "cameras":      cameras,
+        "path":               path,
+        "frame":              frame,
+        "camera_count":       len(cameras),
+        "total_camera_count": total,
+        "truncated":          total > limit,
+        "cameras":            cameras,
     }
 
 

@@ -1,0 +1,39 @@
+{
+ "npoints": 400000,
+ "nprims": 1000,
+ "nvertices": 3000,
+ "prim_paths": [],
+ "attributes": {
+  "point": [
+   {
+    "name": "Cd",
+    "size": 3,
+    "kind": "float"
+   },
+   {
+    "name": "P",
+    "size": 3,
+    "kind": "float"
+   },
+   {
+    "name": "late_attr",
+    "size": 1,
+    "kind": "int"
+   },
+   {
+    "name": "pscale",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "v",
+    "size": 3,
+    "kind": "float"
+   }
+  ],
+  "prim": [],
+  "vertex": [],
+  "detail": []
+ },
+ "houdini_version": "22.0.429"
+}

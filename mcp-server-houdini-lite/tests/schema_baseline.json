@@ -115,7 +115,7 @@
     }
   },
   "bgeo_inspect": {
-    "description": "Inspect a Houdini .bgeo.sc geometry cache file and return rich metadata without loading the full geometry. Returns point/prim/vertex counts, all attribute definitions (name, size, storage, values) for all four scopes (point, prim, vertex, detail), primitive types, prim paths, and file info (software, date, timetocook, attribute_summary). Reads only the first Blosc chunk — fast even for multi-GB files.",
+    "description": "Inspect a Houdini .bgeo.sc geometry cache file and return rich metadata without loading the full geometry. Returns point/prim/vertex counts, all attribute definitions (name, size, storage, values) for all four scopes (point, prim, vertex, detail), primitive types, prim paths, and file info (software, date, timetocook, attribute_summary). Reads only the first Blosc chunk — fast even for multi-GB files. When that chunk ends before the file header does, 'complete' is false and 'incomplete_reason' says so: attributes then listed with size and storage null were taken from attribute_summary, and prim types and paths may be partial.",
     "input_schema": {
       "type": "object",
       "required": [
@@ -204,6 +204,12 @@
           "type": "integer",
           "description": "Maximum hierarchy depth to return (0 = unlimited, 1 = root prims only, etc.)",
           "default": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of prims to return (default 1000). prim_count, total_prim_count and truncated report what was cut.",
+          "default": 1000,
+          "minimum": 0
         }
       }
     }
@@ -224,6 +230,12 @@
           "type": "integer",
           "description": "Maximum hierarchy depth to return (0 = unlimited)",
           "default": 0
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of prims to return (default 1000). prim_count, total_prim_count and truncated report what was cut.",
+          "default": 1000,
+          "minimum": 0
         }
       }
     }
@@ -553,6 +565,12 @@
         "frame": {
           "type": "number",
           "description": "Time code (frame number) at which to evaluate time-sampled attributes. Omit to use the default (static) value."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of cameras to return (default 200). camera_count, total_camera_count and truncated report what was cut.",
+          "default": 200,
+          "minimum": 0
         }
       }
     }

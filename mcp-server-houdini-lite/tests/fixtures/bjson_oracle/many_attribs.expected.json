@@ -1,0 +1,1519 @@
+{
+ "npoints": 30,
+ "nprims": 10,
+ "nvertices": 30,
+ "prim_paths": [],
+ "attributes": {
+  "point": [
+   {
+    "name": "P",
+    "size": 3,
+    "kind": "float"
+   },
+   {
+    "name": "attr_000",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_001",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_002",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_003",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_004",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_005",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_006",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_007",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_008",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_009",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_010",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_011",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_012",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_013",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_014",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_015",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_016",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_017",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_018",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_019",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_020",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_021",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_022",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_023",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_024",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_025",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_026",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_027",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_028",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_029",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_030",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_031",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_032",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_033",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_034",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_035",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_036",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_037",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_038",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_039",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_040",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_041",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_042",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_043",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_044",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_045",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_046",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_047",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_048",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_049",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_050",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_051",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_052",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_053",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_054",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_055",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_056",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_057",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_058",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_059",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_060",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_061",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_062",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_063",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_064",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_065",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_066",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_067",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_068",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_069",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_070",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_071",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_072",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_073",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_074",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_075",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_076",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_077",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_078",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_079",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_080",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_081",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_082",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_083",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_084",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_085",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_086",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_087",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_088",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_089",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_090",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_091",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_092",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_093",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_094",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_095",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_096",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_097",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_098",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_099",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_100",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_101",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_102",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_103",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_104",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_105",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_106",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_107",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_108",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_109",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_110",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_111",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_112",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_113",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_114",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_115",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_116",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_117",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_118",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_119",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_120",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_121",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_122",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_123",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_124",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_125",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_126",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_127",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_128",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_129",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_130",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_131",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_132",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_133",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_134",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_135",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_136",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_137",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_138",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_139",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_140",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_141",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_142",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_143",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_144",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_145",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_146",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_147",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_148",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_149",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_150",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_151",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_152",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_153",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_154",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_155",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_156",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_157",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_158",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_159",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_160",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_161",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_162",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_163",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_164",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_165",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_166",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_167",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_168",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_169",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_170",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_171",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_172",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_173",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_174",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_175",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_176",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_177",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_178",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_179",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_180",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_181",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_182",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_183",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_184",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_185",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_186",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_187",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_188",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_189",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_190",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_191",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_192",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_193",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_194",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_195",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_196",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_197",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_198",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_199",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_200",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_201",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_202",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_203",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_204",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_205",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_206",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_207",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_208",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_209",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_210",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_211",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_212",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_213",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_214",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_215",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_216",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_217",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_218",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_219",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_220",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_221",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_222",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_223",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_224",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_225",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_226",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_227",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_228",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_229",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_230",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_231",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_232",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_233",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_234",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_235",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_236",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_237",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_238",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_239",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_240",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_241",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_242",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_243",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_244",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_245",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_246",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_247",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_248",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_249",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_250",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_251",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_252",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_253",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_254",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_255",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_256",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_257",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_258",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_259",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_260",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_261",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_262",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_263",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_264",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_265",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_266",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_267",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_268",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_269",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_270",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_271",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_272",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_273",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_274",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_275",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_276",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_277",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_278",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_279",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_280",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_281",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_282",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_283",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_284",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_285",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_286",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_287",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_288",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_289",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_290",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_291",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_292",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_293",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_294",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_295",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_296",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_297",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_298",
+    "size": 1,
+    "kind": "float"
+   },
+   {
+    "name": "attr_299",
+    "size": 1,
+    "kind": "float"
+   }
+  ],
+  "prim": [],
+  "vertex": [],
+  "detail": []
+ },
+ "houdini_version": "22.0.429"
+}

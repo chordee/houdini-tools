@@ -61,109 +61,170 @@ def parse_header(data: bytes) -> BgeoHeader:
 # BJSON parser (Houdini Binary JSON, Houdini 18+)
 # ═══════════════════════════════════════════════════════════════════════════════
 
+class _UniformArray:
+    """A numeric or boolean uniform array, skipped rather than decoded."""
+
+    __slots__ = ("count",)
+
+    def __init__(self, count: int):
+        self.count = count
+
+    def __repr__(self) -> str:
+        return f"<array:{self.count}>"
+
+
+# Scalar token -> struct format. Values are little-endian; a byte-swapped
+# file has a different magic and is rejected before parsing.
+_SCALAR = {
+    0x10: "<?",  # bool
+    0x11: "<b",  # int8
+    0x12: "<h",  # int16
+    0x13: "<i",  # int32
+    0x14: "<q",  # int64
+    0x21: "<B",  # uint8
+    0x22: "<H",  # uint16
+    0x18: "<e",  # real16
+    0x19: "<f",  # real32
+    0x1a: "<d",  # real64
+}
+
+_JID_NULL = 0x00
+_JID_STRING = 0x27
+_JID_FALSE, _JID_TRUE = 0x30, 0x31
+_JID_TOKENDEF, _JID_TOKENREF, _JID_TOKENUNDEF = 0x2b, 0x26, 0x2d
+_JID_UNIFORM_ARRAY = 0x40
+_JID_ARRAY_BEGIN, _JID_ARRAY_END = 0x5b, 0x5d
+_JID_MAP_BEGIN, _JID_MAP_END = 0x7b, 0x7d
+_JID_SEPARATORS = (0x3a, 0x2c)
+
+
 class _BJsonReader:
+    """Houdini binary JSON, as specified in the HDK's UT_JSONDefines.h.
+
+    Lengths and token ids use the encoded-integer form (one byte below 0xf1,
+    or 0xf2 / 0xf4 / 0xf8 followed by 2 / 4 / 8 bytes). Any malformed or
+    truncated input raises ParseError; nothing is skipped silently, because
+    reading on after a desync yields plausible garbage.
+    """
+
     def __init__(self, data: bytes, pos: int = 0):
         self.data = data
         self.pos = pos
         self.strtab: dict[int, str] = {}
 
+    def _take(self, n: int) -> bytes:
+        if n < 0 or self.pos + n > len(self.data):
+            raise ParseError(f"data ends at byte {len(self.data)}, needed {n} more at {self.pos}")
+        chunk = self.data[self.pos: self.pos + n]
+        self.pos += n
+        return chunk
+
     def _b(self) -> int:
-        if self.pos >= len(self.data):
-            raise ParseError("unexpected end of data")
-        b = self.data[self.pos]
-        self.pos += 1
-        return b
+        return self._take(1)[0]
+
+    def _len(self) -> int:
+        first = self._b()
+        if first < 0xf1:
+            return first
+        width = {0xf2: 2, 0xf4: 4, 0xf8: 8}.get(first)
+        if width is None:
+            raise ParseError(f"reserved length prefix {first:#x} at byte {self.pos - 1}")
+        return int.from_bytes(self._take(width), "little")
 
     def _str(self) -> str:
-        n = self._b()
-        s = self.data[self.pos: self.pos + n].decode("ascii", errors="replace")
-        self.pos += n
-        return s
+        return self._take(self._len()).decode("utf-8", errors="replace")
+
+    def _peek(self) -> int:
+        if self.pos >= len(self.data):
+            raise ParseError(f"data ends at byte {len(self.data)}")
+        return self.data[self.pos]
 
     def read(self):
         while True:
-            if self.pos >= len(self.data):
-                raise ParseError("unexpected end of BJSON data")
-            b = self.data[self.pos]
-
-            if b == 0x2b:          # '+' intern string
-                self.pos += 1
-                sid = self._b()
-                s = self._str()
-                self.strtab[sid] = s
-            elif b == 0x26:        # '&' reference string
-                self.pos += 1
-                sid = self._b()
-                return self.strtab.get(sid, f"<str:{sid}>")
-            elif b == 0x5b:        # '[' array
-                self.pos += 1
-                items = []
-                while self.pos < len(self.data) and self.data[self.pos] != 0x5d:
-                    try: items.append(self.read())
-                    except ParseError: break
-                if self.pos < len(self.data) and self.data[self.pos] == 0x5d: self.pos += 1
-                return items
-            elif b == 0x7b:        # '{' dict
-                self.pos += 1
-                d = {}
-                while self.pos < len(self.data) and self.data[self.pos] != 0x7d:
-                    try:
-                        k = self.read()
-                        v = self.read()
-                        if isinstance(k, str): d[k] = v
-                    except ParseError: break
-                if self.pos < len(self.data) and self.data[self.pos] == 0x7d: self.pos += 1
-                return d
-            elif b == 0x11: self.pos += 1; return self._b()
-            elif b == 0x12:
-                self.pos += 1
-                v = struct.unpack_from("<h", self.data, self.pos)[0]
-                self.pos += 2
-                return v
-            elif b == 0x13:
-                self.pos += 1
-                v = struct.unpack_from("<i", self.data, self.pos)[0]
-                self.pos += 4
-                return v
-            elif b == 0x14:
-                self.pos += 1
-                v = struct.unpack_from("<q", self.data, self.pos)[0]
-                self.pos += 8
-                return v
-            elif b == 0x19:
-                self.pos += 1
-                v = struct.unpack_from("<f", self.data, self.pos)[0]
-                self.pos += 4
-                return v
-            elif b == 0x1a:
-                self.pos += 1
-                v = struct.unpack_from("<d", self.data, self.pos)[0]
-                self.pos += 8
-                return v
-            elif b == 0x30: self.pos += 1; return False
-            elif b == 0x31: self.pos += 1; return True
-            elif b == 0x27:
-                self.pos += 1
-                length = self._b()
-                s = self.data[self.pos: self.pos + length].decode("ascii", errors="replace")
-                self.pos += length
-                return s
-            elif b == 0x40:
-                self.pos += 1
-                type_byte = self._b()
-                count_byte = self._b()
-                count = count_byte
-                if count_byte >= 0x80:
-                    extra = count_byte & 0x0f
-                    if extra > 4:
-                        raise ParseError(f"BJSON array count too wide: {extra} bytes")
-                    count = 0
-                    for i in range(extra): count |= self._b() << (8 * i)
-                elem_size = {0x10:4, 0x11:1, 0x12:2, 0x13:4, 0x14:8, 0x18:2, 0x19:4, 0x1a:8}.get(type_byte, 1)
-                self.pos += min(count * elem_size, len(self.data) - self.pos)
-                return f"<array:{count}>"
+            b = self._b()
+            if b == _JID_TOKENDEF:
+                sid = self._len()
+                self.strtab[sid] = self._str()
+            elif b == _JID_TOKENUNDEF:
+                self.strtab.pop(self._len(), None)
+            elif b in _JID_SEPARATORS:
+                continue
             else:
-                raise ParseError(f"unknown BJSON token {b:#x}")
+                return self._value(b)
+
+    def _value(self, b: int):
+        if b == _JID_TOKENREF:
+            sid = self._len()
+            if sid not in self.strtab:
+                raise ParseError(f"reference to undefined token {sid}")
+            return self.strtab[sid]
+        if b == _JID_STRING:
+            return self._str()
+        if b in _SCALAR:
+            fmt = _SCALAR[b]
+            return struct.unpack(fmt, self._take(struct.calcsize(fmt)))[0]
+        if b == _JID_FALSE:
+            return False
+        if b == _JID_TRUE:
+            return True
+        if b == _JID_NULL:
+            return None
+        if b == _JID_ARRAY_BEGIN:
+            items = []
+            while self._peek_value() != _JID_ARRAY_END:
+                items.append(self.read())
+            self.pos += 1
+            return items
+        if b == _JID_MAP_BEGIN:
+            d = {}
+            while self._peek_value() != _JID_MAP_END:
+                k = self.read()
+                if not isinstance(k, str):
+                    raise ParseError(f"map key is {type(k).__name__}, not a string, at byte {self.pos}")
+                d[k] = self.read()
+            self.pos += 1
+            return d
+        if b == _JID_UNIFORM_ARRAY:
+            return self._uniform_array()
+        raise ParseError(f"unknown BJSON token {b:#x} at byte {self.pos - 1}")
+
+    def _peek_value(self) -> int:
+        """The next token that is not a token definition or separator."""
+        while True:
+            b = self._peek()
+            if b == _JID_TOKENDEF:
+                self.pos += 1
+                sid = self._len()
+                self.strtab[sid] = self._str()
+            elif b == _JID_TOKENUNDEF:
+                self.pos += 1
+                self.strtab.pop(self._len(), None)
+            elif b in _JID_SEPARATORS:
+                self.pos += 1
+            else:
+                return b
+
+    def _uniform_array(self):
+        kind = self._b()
+        count = self._len()
+        if kind == _JID_STRING:
+            return [self._str() for _ in range(count)]
+        if kind == _JID_TOKENREF:
+            out = []
+            for _ in range(count):
+                sid = self._len()
+                if sid not in self.strtab:
+                    raise ParseError(f"reference to undefined token {sid}")
+                out.append(self.strtab[sid])
+            return out
+        if kind == 0x10:
+            # Booleans are packed 32 to a word.
+            self._take(((count + 31) // 32) * 4)
+            return _UniformArray(count)
+        if kind in _SCALAR:
+            self._take(count * struct.calcsize(_SCALAR[kind]))
+            return _UniformArray(count)
+        raise ParseError(f"uniform array of unsupported type {kind:#x}")
 
 
 def _parse_bjson(data: bytes) -> BgeoHeader:
@@ -174,7 +235,7 @@ def _parse_bjson(data: bytes) -> BgeoHeader:
     reader = _BJsonReader(data, pos)
     npoints = nprims = 0
     try:
-        while reader.pos < len(data) and data[reader.pos] != 0x5d:
+        while reader._peek_value() != _JID_ARRAY_END:
             key = reader.read()
             val = reader.read()
             if key == "pointcount": npoints = int(val)
@@ -229,6 +290,14 @@ def _extract_attr_entry(entry) -> tuple:
         except (ValueError, IndexError): pass
         try: strings = attr_data[attr_data.index("strings") + 1]
         except (ValueError, IndexError): pass
+    # A string attribute stores int32 indices into its string table, and the
+    # file reports that index storage. Its values are strings, which is what
+    # callers mapping storage to a value type need.
+    try:
+        if meta[meta.index("type") + 1] == "string":
+            storage = "string"
+    except (ValueError, IndexError):
+        pass
     return name, size, storage, strings
 
 
@@ -263,7 +332,7 @@ def read_bgeo_clip_metadata(data: bytes) -> dict:
     detail_attribs: list[tuple] = []
 
     try:
-        while reader.pos < len(data) and data[reader.pos] != 0x5d:
+        while reader._peek_value() != _JID_ARRAY_END:
             key = reader.read()
             val = reader.read()
             if key != "attributes":
@@ -331,6 +400,9 @@ def parse_inspect(data: bytes) -> dict:
       fileversion, npoints, nprims, nvertices, info, prim_types, prim_paths,
       attributes (point / prim / vertex / detail — each entry has name, size,
       storage, values where values is a list[str] for string attrs or null).
+      complete / incomplete_reason — whether the whole file header was parsed.
+      When it was not, attributes listed with size and storage null come from
+      info.attribute_summary, and prim_types / prim_paths may be partial.
     """
     if len(data) < 4:
         raise ParseError("data too short")
@@ -342,6 +414,8 @@ def parse_inspect(data: bytes) -> dict:
     if magic == _V5_MAGIC:
         h = _parse_v5_binary(data)
         return {
+            "complete": False,
+            "incomplete_reason": "classic bgeo V5: only point and primitive counts are read",
             "fileversion": None,
             "npoints": h.npoints,
             "nprims": h.nprims,
@@ -371,7 +445,7 @@ def _inspect_bjson(data: bytes) -> dict:
     attribs: dict = {"point": [], "prim": [], "vertex": [], "detail": []}
 
     try:
-        while reader.pos < len(data) and data[reader.pos] != 0x5d:
+        while reader._peek_value() != _JID_ARRAY_END:
             key = reader.read()
             val = reader.read()
 
@@ -444,8 +518,13 @@ def _inspect_bjson(data: bytes) -> dict:
                         prim_types.append(t)
                         seen_types.add(t)
 
-    except (ParseError, struct.error):
-        pass
+    except (ParseError, struct.error) as e:
+        incomplete_reason: str | None = (
+            f"parsing stopped before the end of the file header ({e}); only the "
+            f"first Blosc chunk is read, so a large cache can end mid-header"
+        )
+    else:
+        incomplete_reason = None
 
     # Fallback: supplement truncated attribute lists using attribute_summary.
     # Occurs when large binary arrays in the first chunk push later attr
@@ -462,6 +541,8 @@ def _inspect_bjson(data: bytes) -> dict:
                     )
 
     return {
+        "complete": incomplete_reason is None,
+        "incomplete_reason": incomplete_reason,
         "fileversion": fileversion,
         "npoints": npoints,
         "nprims": nprims,

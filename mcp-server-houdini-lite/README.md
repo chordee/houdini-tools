@@ -60,6 +60,8 @@ Reads only the first Blosc chunk — fast even for multi-GB files.
 ```json
 {
   "path": "/cache/sim.1001.bgeo.sc",
+  "complete": false,
+  "incomplete_reason": "parsing stopped before the end of the file header (...); only the first Blosc chunk is read, so a large cache can end mid-header",
   "fileversion": "21.0.512",
   "npoints": 7954138,
   "nprims": 0,
@@ -79,17 +81,19 @@ Reads only the first Blosc chunk — fast even for multi-GB files.
       { "name": "foam", "size": 1, "storage": "fpreal16", "values": null }
     ],
     "prim": [
-      { "name": "name", "size": 1, "storage": "int32", "values": ["density", "flame"] }
+      { "name": "name", "size": 1, "storage": "string", "values": ["density", "flame"] }
     ],
     "vertex": [],
     "detail": [
-      { "name": "varmap", "size": 7, "storage": "int32", "values": ["dopobject -> DOPOBJECT"] }
+      { "name": "varmap", "size": 7, "storage": "string", "values": ["dopobject -> DOPOBJECT"] }
     ]
   }
 }
 ```
 
-`values` is a `list[str]` for string-type attributes; `null` for numeric types (binary data is not in the first chunk). If `size` and `storage` are both `null`, the entry was recovered from `info.attribute_summary` as a fallback — occurs when binary point data fills the 1 MB first chunk before all attribute definitions are written (typical in large particle caches).
+`values` is a `list[str]` for string-type attributes; `null` for numeric types (binary data is not in the first chunk). A string attribute reports `storage: "string"`; the file itself stores it as an `int32` index table.
+
+`complete` says whether the whole file header was parsed. It is `false` when binary point data fills the first Blosc chunk before all attribute definitions are written (typical in large particle caches); `incomplete_reason` then says where parsing stopped. Counts come before the attributes and stay exact. Entries with `size` and `storage` both `null` were recovered from `info.attribute_summary`, and `prim_types` / `prim_paths` may be partial.
 
 ---
 
@@ -350,6 +354,7 @@ Reads the prim hierarchy from a **single layer only** — references, sublayers,
 |-----------|------|-------------|
 | `path` | string | Absolute path to a USD file |
 | `max_depth` | integer | Max depth to return (0 = unlimited, default: 0) |
+| `limit` | integer | Max prims to return (default: 1000). `total_prim_count` and `truncated` report what was cut; prims are listed parents first |
 
 **Output** (JSON)
 
@@ -358,6 +363,8 @@ Reads the prim hierarchy from a **single layer only** — references, sublayers,
   "path": "/path/to/file.usda",
   "composed": false,
   "prim_count": 2,
+  "total_prim_count": 2,
+  "truncated": false,
   "prims": [
     { "path": "/World",     "type": "Xform", "specifier": "def", "depth": 1 },
     { "path": "/World/geo", "type": "Mesh",  "specifier": "def", "depth": 2 }
@@ -377,6 +384,7 @@ Reads the fully composed prim hierarchy, resolving all references and sublayers.
 |-----------|------|-------------|
 | `path` | string | Absolute path to a USD file |
 | `max_depth` | integer | Max depth to return (0 = unlimited, default: 0) |
+| `limit` | integer | Max prims to return (default: 1000). `total_prim_count` and `truncated` report what was cut; prims are listed parents first |
 
 **Output** (JSON)
 
@@ -385,6 +393,8 @@ Reads the fully composed prim hierarchy, resolving all references and sublayers.
   "path": "/path/to/assembly.usda",
   "composed": true,
   "prim_count": 45,
+  "total_prim_count": 45,
+  "truncated": false,
   "prims": [
     { "path": "/World",        "type": "Xform", "is_active": true, "depth": 1 },
     { "path": "/World/car",    "type": "Xform", "is_active": true, "depth": 2 },
@@ -462,6 +472,7 @@ Finds all Camera prims in a fully composed USD scene and reads their lens and pr
 |-----------|------|-------------|
 | `path` | string | Absolute path to a USD file |
 | `frame` | number | Time code for time-sampled attributes (omit for static/default value) |
+| `limit` | integer | Max cameras to return (default: 200). `total_camera_count` and `truncated` report what was cut |
 
 **Output** (JSON)
 
@@ -470,6 +481,8 @@ Finds all Camera prims in a fully composed USD scene and reads their lens and pr
   "path": "/path/to/shot.usd",
   "frame": 1001.0,
   "camera_count": 1,
+  "total_camera_count": 1,
+  "truncated": false,
   "cameras": [
     {
       "prim_path": "/World/cam_main",
