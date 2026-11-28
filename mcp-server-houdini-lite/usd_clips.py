@@ -125,7 +125,7 @@ def find_all_animated_prims(probe_frame_path: str, root_primpath: str) -> list[s
     animated_prims = []
 
     def walk(prim):
-        animated_attrs = [a for a in prim.GetAttributes() if a.GetNumTimeSamples() > 0]
+        animated_attrs = [a for a in prim.GetAuthoredAttributes() if a.GetNumTimeSamples() > 0]
         if animated_attrs:
             path = str(prim.GetPath())
             animated_prims.append(path)
@@ -286,8 +286,20 @@ def _rebased_asset_value(value, attr, dst_dir: str):
     return value
 
 
-# Metadata CreateAttribute already authors.
+# Metadata the AttributeSpec constructor already authors.
 _ATTR_METADATA_SKIP = {"custom", "typeName", "variability"}
+
+
+def _define_prim_spec(layer, path: Sdf.Path, type_name: str):
+    """A def prim spec at path, its ancestors def as well, as DefinePrim does."""
+    for prefix in path.GetPrefixes()[:-1]:
+        ancestor = layer.GetPrimAtPath(prefix) or Sdf.CreatePrimInLayer(layer, prefix)
+        ancestor.specifier = Sdf.SpecifierDef
+    spec = layer.GetPrimAtPath(path) or Sdf.CreatePrimInLayer(layer, path)
+    spec.specifier = Sdf.SpecifierDef
+    if type_name:
+        spec.typeName = type_name
+    return spec
 
 
 def generate_topology(
@@ -308,7 +320,7 @@ def generate_topology(
     without it reads back as constant.
     """
     src_stage = Usd.Stage.Open(probe_frame_path)
-    topo_stage = Usd.Stage.CreateNew(topology_path)
+    topo_layer = Sdf.Layer.CreateNew(topology_path)
     topo_dir = os.path.dirname(os.path.abspath(topology_path))
 
     src_root = src_stage.GetPrimAtPath(clip_primpath)
@@ -319,39 +331,46 @@ def generate_topology(
     src_root_path = Sdf.Path(clip_primpath)
     dst_root_path = Sdf.Path(stage_primpath)
 
+    # Authored as specs inside one change block. Going through the Usd API
+    # instead runs change processing on every attribute, which made the cost
+    # grow to seconds per thousand prims.
     def copy_prim(src_prim, dst_path):
-        dst_prim = topo_stage.DefinePrim(dst_path, src_prim.GetTypeName())
+        dst_spec = _define_prim_spec(topo_layer, dst_path, src_prim.GetTypeName())
 
-        for attr in src_prim.GetAttributes():
-            dst_attr = dst_prim.CreateAttribute(
+        # Authored attributes only: a schema attribute nobody set reads back
+        # its fallback, and copying that would author an opinion the source
+        # never had.
+        for attr in src_prim.GetAuthoredAttributes():
+            attr_spec = Sdf.AttributeSpec(
+                dst_spec,
                 attr.GetName(),
                 attr.GetTypeName(),
-                custom=attr.IsCustom(),
-                variability=attr.GetVariability(),
+                attr.GetVariability(),
+                declaresCustom=attr.IsCustom(),
             )
             for key, value in attr.GetAllAuthoredMetadata().items():
                 if key not in _ATTR_METADATA_SKIP:
-                    dst_attr.SetMetadata(key, value)
+                    attr_spec.SetInfo(key, value)
             default_val = attr.Get()
             if default_val is not None:
-                dst_attr.Set(_rebased_asset_value(default_val, attr, topo_dir))
+                attr_spec.default = _rebased_asset_value(default_val, attr, topo_dir)
 
         for rel in src_prim.GetRelationships():
-            dst_rel = dst_prim.CreateRelationship(rel.GetName(), custom=rel.IsCustom())
+            rel_spec = Sdf.RelationshipSpec(dst_spec, rel.GetName(), rel.IsCustom())
             # Targets inside the copied subtree move with it; targets outside
             # it are left alone.
             targets = [t.ReplacePrefix(src_root_path, dst_root_path) for t in rel.GetTargets()]
             if targets:
-                dst_rel.SetTargets(targets)
+                rel_spec.targetPathList.explicitItems = targets
 
         for child in src_prim.GetChildren():
             copy_prim(child, dst_path.AppendChild(child.GetName()))
 
-    copy_prim(src_root, dst_root_path)
+    with Sdf.ChangeBlock():
+        copy_prim(src_root, dst_root_path)
 
-    top = Sdf.Path(stage_primpath).GetPrefixes()[0]
-    topo_stage.SetDefaultPrim(topo_stage.GetPrimAtPath(top))
-    topo_stage.GetRootLayer().Save()
+    topo_layer.defaultPrim = dst_root_path.GetPrefixes()[0].name
+    topo_layer.Save()
     print(f"[INFO] Topology written → {topology_path}")
 
 
@@ -372,7 +391,7 @@ def generate_manifest(
     attributes are declared at their paths in the probe frame.
     """
     src_stage = Usd.Stage.Open(probe_frame_path)
-    mfst_stage = Usd.Stage.CreateNew(manifest_path)
+    mfst_layer = Sdf.Layer.CreateNew(manifest_path)
 
     src_root = src_stage.GetPrimAtPath(clip_primpath)
     if not src_root.IsValid():
@@ -383,23 +402,25 @@ def generate_manifest(
 
     def scan_prim(src_prim):
         nonlocal animated_count
-        dst_prim = mfst_stage.DefinePrim(src_prim.GetPath(), src_prim.GetTypeName())
+        dst_spec = _define_prim_spec(mfst_layer, src_prim.GetPath(), src_prim.GetTypeName())
 
-        for attr in src_prim.GetAttributes():
+        for attr in src_prim.GetAuthoredAttributes():
             if attr.GetNumTimeSamples() > 0:
-                dst_prim.CreateAttribute(
+                Sdf.AttributeSpec(
+                    dst_spec,
                     attr.GetName(),
                     attr.GetTypeName(),
-                    custom=attr.IsCustom(),
+                    declaresCustom=attr.IsCustom(),
                 )
                 animated_count += 1
 
         for child in src_prim.GetChildren():
             scan_prim(child)
 
-    scan_prim(src_root)
+    with Sdf.ChangeBlock():
+        scan_prim(src_root)
 
-    mfst_stage.GetRootLayer().Save()
+    mfst_layer.Save()
     print(f"[INFO] Manifest written → {manifest_path}  ({animated_count} animated attribute(s))")
 
 
