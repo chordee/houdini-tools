@@ -230,36 +230,91 @@ def release_clip_outputs(reserved: list[str]) -> None:
 # Topology generator
 # ---------------------------------------------------------------------------
 
+def anchor_to_output(path: str, out_dir: str) -> str:
+    """Where USD will look for a clip path once it is written into the output.
+
+    A relative asset path in a layer is anchored at that layer's directory, so a
+    relative template has to be checked against the output directory, not the
+    server's working directory. The string written into the output stays as the
+    caller gave it; only the existence check and the probe use this.
+    """
+    return path if os.path.isabs(path) else os.path.normpath(os.path.join(out_dir, path))
+
+
+def _rebased_asset_value(value, attr, dst_dir: str):
+    """Rewrite anchored relative asset paths so they still resolve from dst_dir.
+
+    The topology layer lives beside the output, not beside the probe frame, so
+    an authored "./texture.png" would otherwise point somewhere else. Only
+    "./" and "../" paths are rewritten: absolute paths, search paths and
+    resolver URIs mean the same thing from any layer.
+    """
+    authoring = next((s.layer for s in attr.GetPropertyStack() if s.HasDefaultValue()), None)
+
+    def rebase(asset):
+        if authoring is None or not asset.path.startswith(("./", "../")):
+            return asset
+        absolute = authoring.ComputeAbsolutePath(asset.path)
+        try:
+            rel = os.path.relpath(absolute, dst_dir).replace("\\", "/")
+        except ValueError:
+            # Different drives on Windows: no relative path exists.
+            return Sdf.AssetPath(absolute.replace("\\", "/"))
+        return Sdf.AssetPath(rel if rel.startswith("../") else "./" + rel)
+
+    if isinstance(value, Sdf.AssetPath):
+        return rebase(value)
+    if isinstance(value, Sdf.AssetPathArray):
+        return Sdf.AssetPathArray([rebase(a) for a in value])
+    return value
+
+
+# Metadata CreateAttribute already authors.
+_ATTR_METADATA_SKIP = {"custom", "typeName", "variability"}
+
+
 def generate_topology(
     probe_frame_path: str,
     clip_primpath: str,
     topology_path: str,
+    stage_primpath: str,
 ) -> None:
     """
-    Copies the prim hierarchy and attribute definitions from the specified
-    frame's USD file, stripping all time samples to retain only static structure.
+    Copies the prim hierarchy and attribute definitions under clip_primpath in
+    the probe frame to stage_primpath in the topology layer, stripping all time
+    samples to retain only static structure.
+
+    The topology is a sublayer of the output stage, so it lives in the stage's
+    namespace: clip_primpath is where the data sits inside the clip files,
+    stage_primpath is where the output stage exposes it. Attribute metadata
+    such as primvar interpolation is copied with the value, since a primvar
+    without it reads back as constant.
     """
     src_stage = Usd.Stage.Open(probe_frame_path)
     topo_stage = Usd.Stage.CreateNew(topology_path)
+    topo_dir = os.path.dirname(os.path.abspath(topology_path))
 
     src_root = src_stage.GetPrimAtPath(clip_primpath)
     if not src_root.IsValid():
         print(f"[WARNING] Topology: prim {clip_primpath} not found — skipping topology generation.")
         return
 
-    def copy_prim(src_prim, dst_stage, dst_parent_path):
-        dst_path = dst_parent_path.AppendChild(src_prim.GetName())
-        dst_prim = dst_stage.DefinePrim(dst_path, src_prim.GetTypeName())
+    def copy_prim(src_prim, dst_path):
+        dst_prim = topo_stage.DefinePrim(dst_path, src_prim.GetTypeName())
 
         for attr in src_prim.GetAttributes():
             dst_attr = dst_prim.CreateAttribute(
                 attr.GetName(),
                 attr.GetTypeName(),
                 custom=attr.IsCustom(),
+                variability=attr.GetVariability(),
             )
+            for key, value in attr.GetAllAuthoredMetadata().items():
+                if key not in _ATTR_METADATA_SKIP:
+                    dst_attr.SetMetadata(key, value)
             default_val = attr.Get()
             if default_val is not None:
-                dst_attr.Set(default_val)
+                dst_attr.Set(_rebased_asset_value(default_val, attr, topo_dir))
 
         for rel in src_prim.GetRelationships():
             dst_rel = dst_prim.CreateRelationship(rel.GetName(), custom=rel.IsCustom())
@@ -268,11 +323,12 @@ def generate_topology(
                 dst_rel.SetTargets(targets)
 
         for child in src_prim.GetChildren():
-            copy_prim(child, dst_stage, dst_path)
+            copy_prim(child, dst_path.AppendChild(child.GetName()))
 
-    copy_prim(src_root, topo_stage, Sdf.Path.absoluteRootPath)
+    copy_prim(src_root, Sdf.Path(stage_primpath))
 
-    topo_stage.SetDefaultPrim(topo_stage.GetPrimAtPath(Sdf.Path("/" + src_root.GetName())))
+    top = Sdf.Path(stage_primpath).GetPrefixes()[0]
+    topo_stage.SetDefaultPrim(topo_stage.GetPrimAtPath(top))
     topo_stage.GetRootLayer().Save()
     print(f"[INFO] Topology written → {topology_path}")
 
@@ -289,6 +345,9 @@ def generate_manifest(
     """
     Scans the specified frame for attributes that have time samples and
     generates a lightweight manifest USD containing only those attribute paths.
+
+    A manifest is read in the clips' namespace, like a clip itself, so the
+    attributes are declared at their paths in the probe frame.
     """
     src_stage = Usd.Stage.Open(probe_frame_path)
     mfst_stage = Usd.Stage.CreateNew(manifest_path)
@@ -300,10 +359,9 @@ def generate_manifest(
 
     animated_count = 0
 
-    def scan_prim(src_prim, dst_stage, dst_parent_path):
+    def scan_prim(src_prim):
         nonlocal animated_count
-        dst_path = dst_parent_path.AppendChild(src_prim.GetName())
-        dst_prim = dst_stage.DefinePrim(dst_path, src_prim.GetTypeName())
+        dst_prim = mfst_stage.DefinePrim(src_prim.GetPath(), src_prim.GetTypeName())
 
         for attr in src_prim.GetAttributes():
             if attr.GetNumTimeSamples() > 0:
@@ -315,9 +373,9 @@ def generate_manifest(
                 animated_count += 1
 
         for child in src_prim.GetChildren():
-            scan_prim(child, dst_stage, dst_path)
+            scan_prim(child)
 
-    scan_prim(src_root, mfst_stage, Sdf.Path.absoluteRootPath)
+    scan_prim(src_root)
 
     mfst_stage.GetRootLayer().Save()
     print(f"[INFO] Manifest written → {manifest_path}  ({animated_count} animated attribute(s))")
@@ -377,8 +435,11 @@ def stitch_clips(
         print(f"[INFO] File frames  : {file_frames[0]} – {file_frames[-1]}  (loop={loop})")
 
         # --- 2. Expand per-frame paths ---
+        # The authored strings go into the output as given; existence and the
+        # probe are checked where USD will look for them, relative to the output.
         filepaths = [resolve_filepath(filepath_template, f) for f in range(frame_range[0], frame_range[1] + 1)]
-        missing = validate_files(filepaths, strict=strict)
+        checked_paths = [anchor_to_output(p, out_dir) for p in filepaths]
+        missing = validate_files(checked_paths, strict=strict)
 
         # --- 3. Determine probe frame path ---
         if probe_frame is not None:
@@ -387,13 +448,13 @@ def stitch_clips(
                     f"probe_frame {probe_frame} is outside frame_range "
                     f"{frame_range[0]}–{frame_range[1]}."
                 )
-            probe_path = resolve_filepath(filepath_template, probe_frame)
+            probe_path = anchor_to_output(resolve_filepath(filepath_template, probe_frame), out_dir)
             if not os.path.exists(probe_path):
                 raise FileNotFoundError(f"probe frame file does not exist: {probe_path}")
             print(f"[INFO] Probe frame  : {probe_frame}  ({probe_path})")
         else:
             probe_frame = frame_range[0]
-            probe_path = filepaths[0]
+            probe_path = checked_paths[0]
             print(f"[INFO] Probe frame  : {probe_frame} (default — first frame)")
 
         if not os.path.exists(probe_path):
@@ -416,23 +477,25 @@ def stitch_clips(
         else:
             print(f"[INFO] FPS (manual)      : {fps}")
 
-        for name, path in (("primpath", primpath), ("clip_primpath", clip_primpath)):
-            if not probe_stage.GetPrimAtPath(path).IsValid():
-                raise StitchClipsError(f"{name} not found in probe frame: {path}")
+        # Only clip_primpath has to exist in the clips; primpath is where the
+        # output stage exposes that data and may be any path.
+        if not probe_stage.GetPrimAtPath(clip_primpath).IsValid():
+            name = "primpath" if clip_primpath == primpath else "clip_primpath"
+            raise StitchClipsError(f"{name} not found in probe frame: {clip_primpath}")
 
         # --- 4. Auto-detect animated child prims ---
         if auto_detect_prim:
-            target_primpaths = find_all_animated_prims(probe_path, primpath)
+            target_primpaths = find_all_animated_prims(probe_path, clip_primpath)
         else:
             target_primpaths = [clip_primpath]
 
         # --- 6. Generate topology ---
         if gen_topology:
-            generate_topology(probe_path, primpath, topology_path)
+            generate_topology(probe_path, clip_primpath, topology_path, primpath)
 
         # --- 7. Generate manifest ---
         if gen_manifest:
-            generate_manifest(probe_path, primpath, manifest_path)
+            generate_manifest(probe_path, clip_primpath, manifest_path)
 
         # --- 8. Create output stage ---
         stage = Usd.Stage.CreateNew(output_path)

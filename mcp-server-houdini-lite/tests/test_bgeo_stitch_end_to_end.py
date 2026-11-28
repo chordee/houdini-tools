@@ -1,7 +1,7 @@
 """End-to-end stitching against real Houdini caches, writing a real USD stage.
 
 Every other bgeo test mocks something — _scan_directory, _read_meta, or
-_write_usda_clips — so until now no test had ever produced an actual clip
+_write_clips_layer — so until now no test had ever produced an actual clip
 stage from actual .bgeo.sc input. These do.
 
 offset_sparse is the sequence that makes the auto-detection contract visible:
@@ -138,3 +138,100 @@ def test_primpath_inconsistent_with_the_cache_is_rejected(tmp_path):
         )
 
     assert list(tmp_path.glob("out*")) == []
+
+
+def test_usdc_output_is_a_real_crate_file(tmp_path):
+    """The output used to be USDA text whatever the extension, so a .usdc
+    reported ok and then could not be reopened."""
+    output_path = tmp_path / "out.usdc"
+
+    stitch_bgeo_clips(
+        filepath_template=str(BGEO_SEQ_DIR / "offset_sparse.$F4.bgeo.sc"),
+        output_path=str(output_path),
+        gen_topology=False,
+        gen_manifest=False,
+    )
+
+    assert output_path.read_bytes()[:8] == b"PXR-USDC"
+    layer = Sdf.Layer.FindOrOpen(str(output_path))
+    clips = layer.GetPrimAtPath("/ROOT").GetInfo("clips")["default"]
+    assert len(clips["assetPaths"]) == len(EXPECTED_SAMPLE_FRAMES)
+
+
+def test_asset_path_containing_at_sign_survives(tmp_path):
+    src = tmp_path / "we@ird"
+    src.mkdir()
+    for f in (2, 3):
+        (src / f"configured.{f}.bgeo.sc").write_bytes(
+            (BGEO_SEQ_DIR / f"configured.{f}.bgeo.sc").read_bytes()
+        )
+    output_path = tmp_path / "out.usda"
+
+    stitch_bgeo_clips(
+        filepath_template=str(src / "configured.$F.bgeo.sc"),
+        output_path=str(output_path),
+        gen_topology=False,
+        gen_manifest=False,
+    )
+
+    layer = Sdf.Layer.FindOrOpen(str(output_path))
+    paths = [a.path for a in layer.GetPrimAtPath("/ROOT").GetInfo("clips")["default"]["assetPaths"]]
+    assert all("we@ird/configured." in p for p in paths)
+
+
+def test_nested_primpath_carries_the_clips_itself(tmp_path):
+    """Clips on the top prim with primPath set deeper map /grid/x in the stage
+    to /grid/test/x in the clip; the namespaces only line up when the clips
+    sit on the primpath prim."""
+    output_path = tmp_path / "out.usda"
+
+    stitch_bgeo_clips(
+        filepath_template=str(BGEO_SEQ_DIR / "plain.$F.bgeo.sc"),
+        output_path=str(output_path),
+        frame_range=(1, 2),
+        primpath="/grid/test",
+        gen_topology=False,
+        gen_manifest=False,
+    )
+
+    layer = Sdf.Layer.FindOrOpen(str(output_path))
+    assert not layer.GetPrimAtPath("/grid").HasInfo("clips")
+    clips = layer.GetPrimAtPath("/grid/test").GetInfo("clips")["default"]
+    assert clips["primPath"] == "/grid/test"
+    assert layer.defaultPrim == "grid"
+
+
+def test_explicit_probe_frame_uses_the_scanned_sample_frame(tmp_path):
+    """offset_sparse.0001 carries sample frame 1001; the template would look
+    for offset_sparse.1001, which does not exist."""
+    result = stitch_bgeo_clips(
+        filepath_template=str(BGEO_SEQ_DIR / "offset_sparse.$F4.bgeo.sc"),
+        output_path=str(tmp_path / "out.usda"),
+        probe_frame=1001,
+    )
+
+    assert result["status"] == "ok"
+
+
+def test_relative_template_is_checked_against_the_output(tmp_path, monkeypatch):
+    shot = tmp_path / "shot"
+    (shot / "cache").mkdir(parents=True)
+    for f in (2, 3):
+        (shot / "cache" / f"configured.{f}.bgeo.sc").write_bytes(
+            (BGEO_SEQ_DIR / f"configured.{f}.bgeo.sc").read_bytes()
+        )
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    result = stitch_bgeo_clips(
+        filepath_template="./cache/configured.$F.bgeo.sc",
+        output_path=str(shot / "out.usda"),
+        frame_range=(2, 3),
+        strict=True,
+    )
+
+    assert result["missing_files"] == []
+    layer = Sdf.Layer.FindOrOpen(str(shot / "out.usda"))
+    paths = [a.path for a in layer.GetPrimAtPath("/ROOT").GetInfo("clips")["default"]["assetPaths"]]
+    assert paths == ["./cache/configured.2.bgeo.sc", "./cache/configured.3.bgeo.sc"]

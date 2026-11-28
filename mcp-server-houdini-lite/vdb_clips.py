@@ -13,7 +13,7 @@ from pathlib import Path
 
 from pxr import Sdf, Usd, UsdGeom, UsdVol
 
-from usd_clips import resolve_filepath
+from usd_clips import anchor_to_output, resolve_filepath
 from vdb_tools import VdbParseError, read_vdb_inspect
 
 
@@ -60,12 +60,15 @@ def stitch_vdb_volume_usd(
             f"got {volume_name!r}"
         )
 
+    # Paths are written as given; a relative one resolves against the output
+    # layer, so existence and the probe are checked there.
+    out_dir = os.path.dirname(os.path.abspath(output_path))
     file_frames = list(range(start, end + 1))
     file_paths  = [resolve_filepath(filepath_template, f) for f in file_frames]
     missing = [
-        {"frame": f, "path": p}
+        {"frame": f, "path": anchor_to_output(p, out_dir)}
         for f, p in zip(file_frames, file_paths)
-        if not Path(p).exists()
+        if not Path(anchor_to_output(p, out_dir)).exists()
     ]
     if missing and strict:
         raise VdbStitchError(
@@ -86,7 +89,7 @@ def stitch_vdb_volume_usd(
             f"probe_frame {probe_frame} is outside frame_range "
             f"[{start}, {end}]"
         )
-    probe_path = resolve_filepath(filepath_template, probe_frame)
+    probe_path = anchor_to_output(resolve_filepath(filepath_template, probe_frame), out_dir)
     if not Path(probe_path).exists():
         raise VdbStitchError(
             f"probe file does not exist: {probe_path}"

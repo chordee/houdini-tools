@@ -62,7 +62,7 @@ def test_bgeo_auto_detection_uses_sparse_scanned_timeline_even_with_loop(
     )
     monkeypatch.setattr(
         bgeo_clips,
-        "_write_usda_clips",
+        "_write_clips_layer",
         lambda **kwargs: captured.update(kwargs),
     )
 
