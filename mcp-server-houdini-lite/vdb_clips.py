@@ -7,6 +7,7 @@ attributes are time-sampled across the supplied frame range. No Houdini
 required — works with only usd-core.
 """
 
+import contextlib
 import os
 from pathlib import Path
 
@@ -164,7 +165,9 @@ def stitch_vdb_volume_usd(
         stage.SetEndTimeCode(end)
         stage.GetRootLayer().Save()
     except BaseException:
-        out_path.unlink(missing_ok=True)
+        # A cleanup failure must not replace the error worth reporting.
+        with contextlib.suppress(OSError):
+            out_path.unlink(missing_ok=True)
         raise
 
     return {

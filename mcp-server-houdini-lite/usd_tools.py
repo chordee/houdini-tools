@@ -27,6 +27,7 @@ Write functions:
   remove_sublayers               — remove sublayer asset paths by exact string
 """
 
+import contextlib
 import os
 import re
 from collections import deque
@@ -317,7 +318,9 @@ def create_expressions_layer(
         layer.expressionVariables = expression_variables
         layer.Save()
     except BaseException:
-        out.unlink(missing_ok=True)
+        # A cleanup failure must not replace the error worth reporting.
+        with contextlib.suppress(OSError):
+            out.unlink(missing_ok=True)
         raise
 
     return {
@@ -1190,11 +1193,15 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
             # referenced without Houdini's file format plugin, or a corrupt
             # layer — raises instead of returning None. It is neither missing
             # nor walkable, and it must not abort the rest of the walk.
+            # A concurrent opener of the same broken layer gets None rather than
+            # the parse error, so None is classified by existence as well.
             try:
                 sub = Sdf.Layer.FindOrOpen(absolute)
-                state = "ok" if sub is not None else "missing"
             except Tf.ErrorException:
                 sub = None
+            if sub is not None:
+                state = "ok"
+            else:
                 state = "unreadable" if Path(absolute).is_file() else "missing"
             key = _norm(sub.realPath) if (sub is not None and sub.realPath) else absolute
             if key in visited:
