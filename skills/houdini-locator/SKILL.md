@@ -13,6 +13,10 @@ This skill provides a reliable way to find all Houdini installation paths withou
 2. **Standard install directory scan** — Windows: `C:\Program Files\Side Effects Software\Houdini *`; Linux: `/opt/hfs*`. Installs already reported via `HFS` are de-duplicated out of this section.
 3. **PATH search** (Linux only) — `which -a hython` and `which -a houdinifx` are appended for visibility.
 
+### Non-standard install locations
+
+The scan only covers the official default directories above. A Houdini installed anywhere else (another drive, a custom folder) is found only through `HFS`. If the scan finds nothing, or misses the version the user expects, tell the user to set `HFS` to that install root — the directory containing `bin/hython(.exe)` — rather than guessing other locations.
+
 ## Workflow
 
 ### 1. Run the Detection Script

@@ -10,7 +10,7 @@ from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
 CMD = [
-    "uv", "run", "--no-sync",
+    "uv", "run",
     "--directory", str(SERVER_DIR),
     "server.py",
 ]
@@ -24,6 +24,7 @@ def main():
             stdout=subprocess.PIPE,
             stderr=stderr_file,
             text=True,
+            encoding="utf-8",
             bufsize=1,
         )
         stdout_lines = queue.Queue()
@@ -67,7 +68,8 @@ def main():
             send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
                 "protocolVersion": "2025-11-25", "capabilities": {},
                 "clientInfo": {"name": "verify", "version": "0"}}})
-            read_until(1)
+            # The first launch syncs dependencies before server.py starts.
+            read_until(1, timeout=600)
             print("initialize OK")
 
             send({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})

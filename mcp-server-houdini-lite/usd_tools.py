@@ -259,16 +259,7 @@ def write_layer_metadata(
             **({} if value is None else {"new": value}),
         })
 
-    if output_path is None:
-        target.Save()
-        mode = "in_place"
-        out = path
-    else:
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        if not target.Export(output_path):
-            raise UsdOpenError(f"failed to export layer to: {output_path}")
-        mode = "export"
-        out = output_path
+    mode, out = _save_or_export(target, path, output_path)
 
     return {
         "path":        path,
@@ -468,6 +459,25 @@ def _resolve_asset_path(layer, asset_path: str) -> dict:
     return {"resolved_path": absolute, "resolved": "ok" if exists else "missing"}
 
 
+def _arc_prim_specs(layer) -> list[tuple[Sdf.Path, Sdf.PrimSpec]]:
+    """Every prim spec in a layer that can carry composition arcs.
+
+    That includes the prim spec inside each variant (/P{v=a}): arcs authored
+    on a variant are real arcs, but its path is a variant selection path, not
+    a prim path, so filtering on IsPrimPath() alone skips them.
+    """
+    found = []
+
+    def _visit(sdf_path: Sdf.Path) -> None:
+        if sdf_path.IsPrimPath() or sdf_path.IsPrimVariantSelectionPath():
+            spec = layer.GetPrimAtPath(sdf_path)
+            if spec is not None:
+                found.append((sdf_path, spec))
+
+    layer.Traverse(layer.pseudoRoot.path, _visit)
+    return found
+
+
 def read_composition_arcs(path: str) -> dict:
     """
     List the direct composition arcs declared in a single USD layer:
@@ -502,12 +512,7 @@ def read_composition_arcs(path: str) -> dict:
     references: list[dict] = []
     payloads:   list[dict] = []
 
-    def _collect(sdf_path: Sdf.Path) -> None:
-        if not sdf_path.IsPrimPath():
-            return
-        spec = layer.GetPrimAtPath(sdf_path)
-        if spec is None:
-            return
+    for sdf_path, spec in _arc_prim_specs(layer):
         prim_str = str(sdf_path)
         for ref in spec.referenceList.GetAppliedItems():
             references.append({
@@ -523,8 +528,6 @@ def read_composition_arcs(path: str) -> dict:
                 "target_prim_path": str(pay.primPath),
                 **_resolve_asset_path(layer, pay.assetPath),
             })
-
-    layer.Traverse(layer.pseudoRoot.path, _collect)
 
     return {
         "path":       path,
@@ -563,13 +566,14 @@ def replace_anchors(path: str, replacements: dict[str, str]) -> dict:
     with Sdf.ChangeBlock():
         for i, p in enumerate(list(layer.subLayerPaths)):
             if p in replacements:
+                # Assigning a new path resets that entry's time offset, so it
+                # is carried across explicitly.
+                offset = layer.subLayerOffsets[i]
                 layer.subLayerPaths[i] = replacements[p]
+                layer.subLayerOffsets[i] = offset
                 replaced.append({"type": "sublayer", "old": p, "new": replacements[p]})
 
-        def _visit(sdf_path: Sdf.Path) -> None:
-            spec = layer.GetObjectAtPath(sdf_path)
-            if not isinstance(spec, Sdf.PrimSpec):
-                return
+        for sdf_path, spec in _arc_prim_specs(layer):
             prim_str = str(sdf_path)
             for ref in spec.referenceList.GetAppliedItems():
                 if ref.assetPath in replacements:
@@ -592,8 +596,6 @@ def replace_anchors(path: str, replacements: dict[str, str]) -> dict:
                     spec.payloadList.ReplaceItemEdits(pay, new_pay)
                     replaced.append({"type": "payload", "prim_path": prim_str,
                                      "old": pay.assetPath, "new": replacements[pay.assetPath]})
-
-        layer.Traverse(layer.pseudoRoot.path, _visit)
 
     layer.Save()
     return {"path": path, "replaced": replaced, "total_replaced": len(replaced)}
@@ -760,7 +762,9 @@ def _relationship_target(prim, name: str) -> str | None:
     rel = prim.GetRelationship(name)
     if not rel:
         return None
-    targets = rel.GetTargets()
+    # Forwarded, as UsdRender's own spec computation does: a target that is
+    # itself a relationship stands for that relationship's targets.
+    targets = rel.GetForwardedTargets()
     return str(targets[0]) if targets else None
 
 
@@ -786,7 +790,7 @@ def _read_render_product(stage, prim, base_names, inherit_from=None) -> dict:
 
     variables, missing_vars = [], []
     rel = prim.GetRelationship("orderedVars")
-    for target in (rel.GetTargets() if rel else []):
+    for target in (rel.GetForwardedTargets() if rel else []):
         var_prim = stage.GetPrimAtPath(target)
         if var_prim and var_prim.IsA(UsdRender.Var):
             variables.append(_read_render_var(var_prim))
@@ -888,7 +892,7 @@ def read_render_settings(path: str, load_payloads: bool = False) -> dict:
     for prim in settings_prims:
         products, missing = [], []
         rel = prim.GetRelationship("products")
-        for target in (rel.GetTargets() if rel else []):
+        for target in (rel.GetForwardedTargets() if rel else []):
             key = str(target)
             product_prim = product_prims.get(key)
             if product_prim is None:
@@ -1108,9 +1112,29 @@ def read_asset_paths(
     }
 
 
+def _clip_asset_paths(layer) -> list[str]:
+    """Clip layers and manifests a layer names in its Value Clips metadata.
+
+    GetCompositionAssetDependencies does not report them, yet a stage that
+    stitches clips reads nothing animated without them. Template clips
+    (templateAssetPath) name a pattern rather than files and are not expanded.
+    """
+    paths = []
+    for _, spec in _arc_prim_specs(layer):
+        if not spec.HasInfo("clips"):
+            continue
+        for clip_set in spec.GetInfo("clips").values():
+            paths += [a.path for a in clip_set.get("assetPaths", []) if a.path]
+            manifest = clip_set.get("manifestAssetPath")
+            if manifest is not None and manifest.path:
+                paths.append(manifest.path)
+    return paths
+
+
 def read_layer_dependencies(path: str, limit: int = 500) -> dict:
     """
-    Walk a layer's composition dependencies transitively and report every layer
+    Walk a layer's composition dependencies, plus the clip layers and manifests
+    its Value Clips metadata names, transitively and report every layer
     the scene needs.
 
     This is the "what files do I have to ship" question. read_composition_arcs
@@ -1168,14 +1192,17 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
     while queue:
         layer, depth = queue.popleft()
         introduced_by = _norm(layer.realPath or layer.identifier)
-        for dep in layer.GetCompositionAssetDependencies():
+        for dep in [*layer.GetCompositionAssetDependencies(), *_clip_asset_paths(layer)]:
             # Classify before doing any path arithmetic. ComputeAbsolutePath
             # rewrites "omniverse://server/a.usd" as "omniverse:/server/a.usd",
             # losing a slash — reporting that as a resolved path would invent a
             # location the resolver never named, and opening it fails, so the
-            # layer would also be blamed as missing.
-            if _URI_SCHEME_RE.match(dep) or "`" in dep or "${" in dep:
-                state = "uri" if _URI_SCHEME_RE.match(dep) else "expression"
+            # layer would also be blamed as missing. Format arguments are split
+            # off first: "a.usd:SDF_FORMAT_ARGS:x=y" is a layer identifier, and
+            # everything up to its first colon would otherwise pass for a scheme.
+            outer, format_args = Sdf.Layer.SplitIdentifier(dep)
+            if _URI_SCHEME_RE.match(outer) or "`" in outer or "${" in outer:
+                state = "uri" if _URI_SCHEME_RE.match(outer) else "expression"
                 if dep in visited:
                     continue
                 visited.add(dep)
@@ -1188,7 +1215,7 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
                 })
                 continue
 
-            absolute = _norm(layer.ComputeAbsolutePath(dep))
+            absolute = _norm(layer.ComputeAbsolutePath(outer))
             # A file that is there but that USD cannot open — a .bgeo.sc
             # referenced without Houdini's file format plugin, or a corrupt
             # layer — raises instead of returning None. It is neither missing
@@ -1196,20 +1223,25 @@ def read_layer_dependencies(path: str, limit: int = 500) -> dict:
             # A concurrent opener of the same broken layer gets None rather than
             # the parse error, so None is classified by existence as well.
             try:
-                sub = Sdf.Layer.FindOrOpen(absolute)
+                sub = Sdf.Layer.FindOrOpen(
+                    Sdf.Layer.CreateIdentifier(absolute, format_args) if format_args else absolute
+                )
             except Tf.ErrorException:
                 sub = None
             if sub is not None:
                 state = "ok"
             else:
                 state = "unreadable" if Path(absolute).is_file() else "missing"
-            key = _norm(sub.realPath) if (sub is not None and sub.realPath) else absolute
+            file_path = _norm(sub.realPath) if (sub is not None and sub.realPath) else absolute
+            # Different format arguments make different layers, so they stay in
+            # the visited key; resolved_path is the file a packager has to copy.
+            key = Sdf.Layer.CreateIdentifier(file_path, format_args) if format_args else file_path
             if key in visited:
                 continue
             visited.add(key)
             dependencies.append({
                 "asset_path":    dep,
-                "resolved_path": key,
+                "resolved_path": file_path,
                 "resolved":      state,
                 "depth":         depth,
                 "introduced_by": introduced_by,
@@ -1497,9 +1529,23 @@ def _save_or_export(target, path: str, output_path: str | None) -> tuple[str, st
     if output_path is None:
         target.Save()
         return "in_place", path
-    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-    if not target.Export(output_path):
-        raise UsdOpenError(f"failed to export layer to: {output_path}")
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # The callers' early existence check only saves wasted work. Two calls can
+    # both pass it, so the write itself claims the path with an exclusive create.
+    try:
+        os.close(os.open(out, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        raise UsdOpenError(
+            f"output_path already exists, refusing to overwrite: {output_path}"
+        ) from None
+    try:
+        if not target.Export(output_path):
+            raise UsdOpenError(f"failed to export layer to: {output_path}")
+    except BaseException:
+        with contextlib.suppress(OSError):
+            out.unlink(missing_ok=True)
+        raise
     return "export", output_path
 
 

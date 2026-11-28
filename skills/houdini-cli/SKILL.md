@@ -27,11 +27,12 @@ Use `gconvert` to convert files between different formats.
 
 ### Render HIP Files
 Use `hrender` for batch rendering.
-- Example: `& "<HBIN>\hrender.exe" -d /out/mantra1 -f 1 -e 10 myscene.hip`
+- Example: `& "<HBIN>\hython.exe" "<HBIN>\hrender.py" -e -f 1 10 -d /out/mantra1 myscene.hip`
+- `hrender` ships as a Python script (`hrender.py`), not an `.exe`, so run it through `hython`. `-e` switches to frame-range mode, where `-f` takes both start and end.
 
 ### USD Render with husk
 Use `husk` to render a `.usd`/`.usda`/`.usdc` stage via a Hydra delegate (Karma by default).
-- Example: `& "<HBIN>\husk.exe" --make-output-path -f 1 -n 10 -o /render/out.$F4.exr scene.usd` (`-n 10` = frame count, renders frames 1–10)
+- Example: `& "<HBIN>\husk.exe" --make-output-path -f 1 -n 10 -o '/render/out.$F4.exr' scene.usd` (`-n 10` = frame count, renders frames 1–10). Keep `$F4` in single quotes: PowerShell expands `$F4` inside double quotes or bare words, and husk receives `/render/out..exr`. (Command Prompt does not expand it and keeps single quotes literally; use double quotes there.)
 - Pick a delegate with `-R` (e.g. `-R HdArnoldRendererPlugin`) and a specific `RenderSettings` with `--settings /Render/rendersettings`.
 - See [husk.md](references/husk.md) for the full flag list (frame range, output overrides, purpose/complexity, verbosity, threading, etc.).
 

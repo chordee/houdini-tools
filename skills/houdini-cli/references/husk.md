@@ -35,7 +35,7 @@ These override values in the USD file.
 - `--headlight <style>`: Headlight mode when the stage has no lights (default from `$HOUDINI_HUSK_DEFAULT_HEADLIGHT`).
 
 ## Output overrides
-- `-o, --output <file_path>`: Output image path. Supports `$F`, `$F<N>`, `$FF`, `$N`, `<F>` / `<F4>`, and `%d` / `%04d`. Comma-separated list maps onto multiple render products.
+- `-o, --output <file_path>`: Output image path. Supports `$F`, `$F<N>`, `$FF`, `$N`, `<F>` / `<F4>`, and `%d` / `%04d`. In PowerShell and POSIX shells, single-quote a path containing `$F…` so the shell does not expand it first; Command Prompt does not expand `$F` and keeps single quotes literally, so use double quotes there. Comma-separated list maps onto multiple render products.
 - `--make-output-path`: Create missing parent directories of the output image.
 - `-r, --res <w> <h>`: Override rendered resolution (e.g. `-r 1280 720`).
 - `-S, --res-scale <percent>`: Scale the output (e.g. `25` = quarter-res, `200` = 2×).
@@ -121,20 +121,20 @@ New licensing system.
 
 Single-frame Karma render with explicit output:
 ```
-husk --make-output-path -f 1001 -n 1 -o /render/shot010.$F4.exr /stage/shot010.usd
+husk --make-output-path -f 1001 -n 1 -o '/render/shot010.$F4.exr' /stage/shot010.usd
 ```
 
 Quarter-resolution preview at low complexity, no mplay (farm-friendly):
 ```
 husk -R BRAY_HdKarma -S 25 --complexity low --no-mplay \
-     --make-output-path -f 1001 -n 24 -o /render/preview.$F4.exr /stage/shot010.usd
+     --make-output-path -f 1001 -n 24 -o '/render/preview.$F4.exr' /stage/shot010.usd
 ```
 
 24-frame Arnold sequence using a specific `RenderSettings` and verbose log to file:
 ```
 husk -R HdArnoldRendererPlugin -s /Render/rendersettings \
      -f 1001 -n 24 --purpose geometry,render --complexity high \
-     --make-output-path -o /render/beauty.$F4.exr \
+     --make-output-path -o '/render/beauty.$F4.exr' \
      -V 5ae --stderr /render/log.txt /stage/shot010.usd
 ```
 

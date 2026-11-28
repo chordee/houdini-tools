@@ -2,7 +2,7 @@
   "mcpServers": {
     "houdini-lite": {
       "command": "uv",
-      "args": ["run", "--no-sync", "--directory", "./mcp-server-houdini-lite", "server.py"]
+      "args": ["run", "--directory", "./mcp-server-houdini-lite", "server.py"]
     }
   }
 }

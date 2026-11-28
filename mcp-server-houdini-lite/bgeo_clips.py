@@ -14,10 +14,15 @@ import math
 import os
 import re
 
-from pxr import Sdf, Usd, UsdGeom
+from pxr import Sdf, Usd, UsdGeom, Vt
 
 from bgeo_reader import BJSON_MAGIC, read_bgeo_clip_metadata
-from usd_clips import release_clip_outputs, reserve_clip_outputs, resolve_filepath
+from usd_clips import (
+    anchor_to_output,
+    release_clip_outputs,
+    reserve_clip_outputs,
+    resolve_filepath,
+)
 
 # ---------------------------------------------------------------------------
 # Exceptions
@@ -63,6 +68,28 @@ def _template_filename_pattern(filepath_template: str) -> re.Pattern:
         position = match.end()
     parts.append(re.escape(filename[position:]))
     return re.compile("^" + "".join(parts) + "$", re.IGNORECASE)
+
+
+def _scan_template(filepath_template: str, output_path: str) -> str:
+    """The template to scan, placed where USD would resolve its files from.
+
+    "./" and "../" templates are output-relative. A bare relative template is
+    a search path: USD looks beside the output first, then in the working
+    directory. Which of those holds the cache is decided by matching files,
+    not by the directory existing, since the output directory always exists
+    once the outputs are reserved. Resolver search paths are not scanned.
+    """
+    if os.path.isabs(filepath_template):
+        return filepath_template
+    beside = os.path.join(os.path.dirname(os.path.abspath(output_path)), filepath_template)
+    if filepath_template.startswith(("./", "../")):
+        return beside
+    pattern = _template_filename_pattern(filepath_template)
+    for candidate in (beside, os.path.abspath(filepath_template)):
+        directory = os.path.dirname(candidate)
+        if os.path.isdir(directory) and any(pattern.match(n) for n in os.listdir(directory)):
+            return candidate
+    return beside
 
 
 def _scan_directory(filepath_template: str) -> dict[int, str]:
@@ -162,15 +189,14 @@ def _usd_attr_name(houdini_name: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# USDA text writer (bypasses USD format-detection validation)
+# Output layer writer
 # ---------------------------------------------------------------------------
 
-def _write_usda_clips(
+def _write_clips_layer(
     output_path: str,
     start_tc: int,
     end_tc: int,
     fps: float,
-    default_prim: str,
     topology_rel: str | None,
     manifest_rel: str | None,
     clip_set: str,
@@ -179,55 +205,46 @@ def _write_usda_clips(
     scene_frames: list[int],
     file_frames: list[int],
 ) -> None:
-    """Write a USD Value Clips stage as plain USDA text.
+    """Write the Value Clips stage through Sdf, in the format output_path names.
 
-    Using USD Python API to write clip metadata triggers format-detection
-    on each assetPath.  Writing text directly avoids that validation and
-    allows bgeo.sc paths to appear as-is.
+    Authoring the clips metadata on a layer never opens the clip assets, so
+    .bgeo.sc paths are fine here; it is composing a stage over them that needs
+    the bgeo file format plugin. Going through Sdf rather than writing text
+    gives .usdc output a real crate file and escapes asset paths that contain
+    '@'.
+
+    The clips sit on the primpath prim with primPath equal to it, so stage and
+    clip namespaces coincide at every depth. Authoring them on the top-level
+    prim instead maps /Top/x in the stage to <primpath>/x in the clip, which is
+    only right when primpath is itself top-level.
     """
-    # -- header --
-    lines: list[str] = ["#usda 1.0", "("]
-    lines.append(f"    startTimeCode = {start_tc}")
-    lines.append(f"    endTimeCode = {end_tc}")
-    lines.append(f"    timeCodesPerSecond = {fps:g}")
-    lines.append(f"    framesPerSecond = {fps:g}")
-    lines.append(f'    defaultPrim = "{default_prim}"')
+    layer = Sdf.Layer.CreateAnonymous(os.path.splitext(output_path)[1] or ".usd")
+    layer.startTimeCode = start_tc
+    layer.endTimeCode = end_tc
+    layer.timeCodesPerSecond = fps
+    layer.framesPerSecond = fps
     if topology_rel:
-        lines.append("    subLayers = [")
-        lines.append(f"        @{topology_rel}@")
-        lines.append("    ]")
-    lines.append(")")
-    lines.append("")
+        layer.subLayerPaths.append(topology_rel)
 
-    # -- clips dict --
-    asset_list = ", ".join(f"@{p.replace(chr(92), '/')}@" for p in asset_paths)
-    active_list = ", ".join(
-        f"({float(s)}, {float(i)})"
-        for i, s in enumerate(scene_frames)
-    )
-    times_list = ", ".join(
-        f"({float(s)}, {float(f)})"
-        for s, f in zip(scene_frames, file_frames)
-    )
+    path = Sdf.Path(primpath)
+    for prefix in path.GetPrefixes():
+        spec = Sdf.CreatePrimInLayer(layer, prefix)
+        spec.specifier = Sdf.SpecifierDef
+        spec.typeName = "Xform"
+    layer.defaultPrim = path.GetPrefixes()[0].name
 
-    lines.append(f'def Xform "{default_prim}" (')
-    lines.append("    clips = {")
-    lines.append(f'        dictionary {clip_set} = {{')
-    lines.append(f"            asset[] assetPaths = [{asset_list}]")
-    lines.append(f'            string primPath = "{primpath}"')
-    lines.append(f"            double2[] active = [{active_list}]")
-    lines.append(f"            double2[] times = [{times_list}]")
+    clips: dict = {
+        "assetPaths": Sdf.AssetPathArray([Sdf.AssetPath(p.replace("\\", "/")) for p in asset_paths]),
+        "primPath": primpath,
+        "active": Vt.Vec2dArray([(float(s), float(i)) for i, s in enumerate(scene_frames)]),
+        "times": Vt.Vec2dArray([(float(s), float(f)) for s, f in zip(scene_frames, file_frames)]),
+    }
     if manifest_rel:
-        lines.append(f"            asset manifestAssetPath = @{manifest_rel}@")
-    lines.append("        }")
-    lines.append("    }")
-    lines.append(")")
-    lines.append("{")
-    lines.append("}")
-    lines.append("")
+        clips["manifestAssetPath"] = Sdf.AssetPath(manifest_rel)
+    layer.GetPrimAtPath(path).SetInfo("clips", {clip_set: clips})
 
-    with open(output_path, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines))
+    if not layer.Export(output_path):
+        raise BgeoClipsError(f"failed to write output layer: {output_path}")
 
 
 # ---------------------------------------------------------------------------
@@ -384,7 +401,7 @@ def stitch_bgeo_clips(
     """
     if not math.isfinite(fps) or fps <= 0:
         raise BgeoClipsError(f"fps must be a finite positive number, got: {fps!r}")
-    # The name is written into the USDA text as a bare dictionary key.
+    # Clip set names are dictionary keys in the clips metadata; keep them identifiers.
     if not Sdf.Path.IsValidIdentifier(clip_set):
         raise BgeoClipsError(
             f"clip_set must be a valid USD identifier (letters, digits, "
@@ -403,7 +420,7 @@ def stitch_bgeo_clips(
         if frame_range is None:
             # _scan_directory raises with a cause-specific message when it finds
             # nothing, so frame_map is non-empty here.
-            frame_map = _scan_directory(filepath_template)
+            frame_map = _scan_directory(_scan_template(filepath_template, output_path))
             sorted_frames = sorted(frame_map.keys())
             frame_range = (sorted_frames[0], sorted_frames[-1])
             filepaths = [frame_map[f] for f in sorted_frames]
@@ -423,7 +440,12 @@ def stitch_bgeo_clips(
             raise BgeoClipsError("no frames resolved from frame_range")
 
         # --- 2. Validate files ---
-        missing = [p for p in filepaths if not os.path.exists(p)]
+        # Paths are written as given; they are checked where USD will resolve
+        # them from the output layer.
+        missing = [
+            anchor_to_output(p, output_path) for p in filepaths
+            if not os.path.exists(anchor_to_output(p, output_path))
+        ]
         if missing:
             msg = f"[WARNING] {len(missing)} file(s) missing"
             if strict:
@@ -437,12 +459,22 @@ def stitch_bgeo_clips(
             probe_path = probe_file
             print(f"[INFO] Probe file (explicit): {probe_path}")
         elif probe_frame is not None:
-            probe_path = resolve_filepath(filepath_template, probe_frame)
+            if auto_detected_frame_range:
+                # Scanned frames are sample frames, which need not match the
+                # number in the filename; the scan already knows the file.
+                if probe_frame not in frame_map:
+                    raise BgeoClipsError(
+                        f"probe_frame {probe_frame} is not among the scanned sample "
+                        f"frames {sorted(frame_map)[0]}–{sorted(frame_map)[-1]}"
+                    )
+                probe_path = frame_map[probe_frame]
+            else:
+                probe_path = anchor_to_output(resolve_filepath(filepath_template, probe_frame), output_path)
             if not os.path.exists(probe_path):
                 raise FileNotFoundError(f"probe frame file not found: {probe_path}")
             print(f"[INFO] Probe frame: {probe_frame}  ({probe_path})")
         else:
-            probe_path = filepaths[0]
+            probe_path = anchor_to_output(filepaths[0], output_path)
             print(f"[INFO] Probe frame: {file_frames[0]} (default — first frame)")
 
         # --- 4. Auto-detect primpath ---
@@ -542,23 +574,15 @@ def stitch_bgeo_clips(
         # bgeo.sc has no FPS metadata, so the caller must provide it (default 24).
         print(f"[INFO] FPS: {fps}")
 
-        # --- 9. Write USDA text directly ---
-        # usd-core validates clip assetPaths by trying to open them to detect
-        # the file format.  Since bgeo.sc is not a recognized USD format, any
-        # ClipsAPI / SdfLayer approach raises pxr.Tf.ErrorException.
-        # Writing USDA text directly bypasses all validation.
-        prefixes = Sdf.Path(primpath).GetPrefixes()
-        if not prefixes:
+        # --- 9. Write the output layer ---
+        if not Sdf.Path(primpath).GetPrefixes():
             raise BgeoClipsError(f"primpath has no prefixes (root path not allowed): {primpath}")
-        top_name = str(prefixes[0])
-        top_prim_name = top_name.lstrip("/")
 
-        _write_usda_clips(
+        _write_clips_layer(
             output_path=output_path,
             start_tc=scene_frames[0],
             end_tc=scene_frames[-1],
             fps=fps,
-            default_prim=top_prim_name,
             topology_rel=(
                 os.path.relpath(topology_path, out_dir).replace("\\", "/")
                 if gen_topology else None
