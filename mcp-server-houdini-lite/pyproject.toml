@@ -15,6 +15,26 @@ houdini-lite = "server:main"
 [tool.hatch.build.targets.wheel]
 include = ["server.py", "bgeo_handlers.py", "bgeo_reader.py", "bgeo_clips.py", "blosc_io.py", "usd_handlers.py", "usd_tools.py", "usd_clips.py", "vdb_handlers.py", "vdb_tools.py", "vdb_clips.py"]
 
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]
+# E701/E702: bgeo_reader.py keeps its BJSON token cases on one line on purpose.
+# B905: the stitchers rely on zip() truncating to pair scene and file frames.
+ignore = ["E701", "E702", "B905"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["."]
+exclude = ['^\.venv/']
+
+# pxr and blosc ship no type information; treat them as Any.
+[[tool.mypy.overrides]]
+module = ["pxr", "pxr.*", "blosc"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
@@ -24,5 +44,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "mypy>=1.15",
     "pytest>=8",
+    "ruff>=0.15",
 ]

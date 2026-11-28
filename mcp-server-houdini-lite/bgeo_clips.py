@@ -13,14 +13,11 @@ USD structure is derived from bgeo detail attributes embedded in the files:
 import math
 import os
 import re
-import struct
-from pathlib import Path
 
-from pxr import Usd, UsdGeom, Sdf
+from pxr import Sdf, Usd, UsdGeom
 
 from bgeo_reader import BJSON_MAGIC, read_bgeo_clip_metadata
 from usd_clips import release_clip_outputs, reserve_clip_outputs, resolve_filepath
-
 
 # ---------------------------------------------------------------------------
 # Exceptions
@@ -36,7 +33,7 @@ class BgeoClipsError(Exception):
 
 def _decompress_bgeo(path: str) -> bytes:
     """Decompress a .bgeo.sc and return the raw BJSON bytes (magic stripped)."""
-    from blosc_io import read_first_chunk, BloscDecompressError
+    from blosc_io import read_first_chunk
     try:
         raw = read_first_chunk(path)
     except Exception as e:
@@ -402,7 +399,8 @@ def stitch_bgeo_clips(
 
         # --- 1. Build frame map {scene_frame: bgeo_path} ---
         auto_detected_frame_range = frame_range is None
-        if auto_detected_frame_range:
+        frame_map: dict[int, str] = {}
+        if frame_range is None:
             # _scan_directory raises with a cause-specific message when it finds
             # nothing, so frame_map is non-empty here.
             frame_map = _scan_directory(filepath_template)
@@ -492,7 +490,7 @@ def stitch_bgeo_clips(
 
         # --- 5. Scene range and loop ---
         default_scene_range = scene_range is None
-        if default_scene_range:
+        if scene_range is None:
             scene_range = frame_range
 
         if scene_range[0] > scene_range[1]:

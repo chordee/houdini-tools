@@ -1,10 +1,10 @@
 """Every converted tool must keep its name, description and parameter descriptions."""
 
 import pytest
-
-import server
 from mcp.server import MCPServer
 from schema_tools import capture_tools, load_baseline, normalize_schema
+
+import server
 
 CONVERTED: list[str] = [
     "vdb_inspect", "vdb_stitch_volume_usd", "vdb_list_sequence",

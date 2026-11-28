@@ -9,26 +9,26 @@ from mcp.server import MCPServer
 from mcp.shared.exceptions import MCPError
 from pydantic import BeforeValidator, Field
 
+from usd_clips import StitchClipsError, stitch_clips
 from usd_tools import (
     UsdOpenError,
     add_sublayers,
     create_expressions_layer,
     insert_sublayers,
-    read_layer_metadata,
-    read_layer_hierarchy,
+    read_asset_paths,
+    read_attribute_value,
+    read_cameras,
     read_composed_hierarchy,
     read_composition_arcs,
-    replace_anchors,
-    read_cameras,
-    read_prim_attributes,
-    read_asset_paths,
     read_layer_dependencies,
+    read_layer_hierarchy,
+    read_layer_metadata,
+    read_prim_attributes,
     read_render_settings,
-    read_attribute_value,
     remove_sublayers,
+    replace_anchors,
     write_layer_metadata,
 )
-from usd_clips import StitchClipsError, stitch_clips
 
 # Optional string that treats "" as "not set", preserving the pre-migration
 # _optional_str() behaviour these parameters relied on.

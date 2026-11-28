@@ -293,11 +293,9 @@ def read_bgeo_clip_metadata(data: bytes) -> dict:
                             detail_attribs.append((name, size, storage))
                     elif sname == "primitiveattributes":
                         if name == "path" and isinstance(strings, list):
-                            seen: set[str] = set()
-                            prim_paths = [
-                                s for s in strings
-                                if isinstance(s, str) and s not in seen and not seen.add(s)
-                            ]
+                            prim_paths = list(dict.fromkeys(
+                                s for s in strings if isinstance(s, str)
+                            ))
                         elif size is not None and storage is not None:
                             prim_attribs.append((name, size, storage))
                     elif sname == "pointattributes":
@@ -416,11 +414,9 @@ def _inspect_bjson(data: bytes) -> dict:
                             attribs["detail"].append(rec)
                         elif sname == "primitiveattributes":
                             if name == "path" and isinstance(strings, list):
-                                seen: set[str] = set()
-                                prim_paths = [
-                                    s for s in strings
-                                    if isinstance(s, str) and s not in seen and not seen.add(s)  # type: ignore[func-returns-value]
-                                ]
+                                prim_paths = list(dict.fromkeys(
+                                    s for s in strings if isinstance(s, str)
+                                ))
                             attribs["prim"].append(rec)
                         elif sname == "pointattributes":
                             attribs["point"].append(rec)

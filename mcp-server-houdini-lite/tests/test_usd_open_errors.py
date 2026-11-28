@@ -15,11 +15,11 @@ from mcp.types import INVALID_PARAMS, INVALID_REQUEST
 import server
 from usd_tools import (
     UsdOpenError,
+    read_cameras,
+    read_composed_hierarchy,
     read_composition_arcs,
     read_layer_hierarchy,
     read_layer_metadata,
-    read_composed_hierarchy,
-    read_cameras,
 )
 
 
