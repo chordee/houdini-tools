@@ -51,6 +51,12 @@ codex plugin marketplace add chordee/houdini-tools
 codex plugin add houdini-tools@houdini-tools
 ```
 
+**Antigravity**
+
+```bash
+agy plugin install https://github.com/chordee/houdini-tools
+```
+
 To update later, run `/plugin marketplace update houdini-tools` in Claude Code, or `codex plugin marketplace upgrade houdini-tools`.
 
 ### From a local clone
@@ -92,20 +98,8 @@ Codex reads `.mcp.json` to launch the bundled MCP server. A local install copies
 
 #### Antigravity (CLI & IDE)
 
-Add the repo's parent directory as a marketplace in `~/.gemini/config/config.json` (or `~/.gemini/settings.json`), then enable the plugin:
-
-```json
-"extraKnownMarketplaces": {
-  "houdini-tools": {
-    "source": {
-      "source": "directory",
-      "path": "<parent-of-repo-root>"
-    }
-  }
-},
-"enabledPlugins": {
-  "houdini-tools@houdini-tools": true
-}
+```bash
+agy plugin install "<repo-root>"
 ```
 
 Reload plugins (or restart your session) — the staged plugin and its MCP servers will load automatically.
