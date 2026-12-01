@@ -1,6 +1,6 @@
 {
   "name": "houdini-tools",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Houdini toolkit including command-line tools, installation path detection, environment and package configuration, node help authoring, offline documentation lookup, and a bgeo/USD MCP server",
   "author": {
     "name": "chordee"
