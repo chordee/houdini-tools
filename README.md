@@ -31,23 +31,66 @@ See [`mcp-server-houdini-lite/README.md`](mcp-server-houdini-lite/README.md) for
 
 ## Installation
 
-Clone the repo anywhere convenient, then point your AI agent CLI at it. Paths below assume the clone lives at `<repo-root>` (e.g. `~/houdini-tools` or `C:\dev\houdini-tools`).
+The repo is a plugin marketplace that holds one plugin, `houdini-tools`. Install it from GitHub or from a local clone; both register it as `houdini-tools@houdini-tools`. Enable only one install of the plugin at a time, or the MCP server starts twice and every tool is listed twice.
+
+The MCP server pulls its own Python dependencies on first run via `uv` — no manual `uv sync` required. The first launch downloads them, so it takes longer than later ones.
+
+### From GitHub
+
+**Claude Code**
+
+```text
+/plugin marketplace add chordee/houdini-tools
+/plugin install houdini-tools@houdini-tools
+```
+
+**Codex**
+
+```bash
+codex plugin marketplace add chordee/houdini-tools
+codex plugin add houdini-tools@houdini-tools
+```
+
+To update later, run `/plugin marketplace update houdini-tools` in Claude Code, or `codex plugin marketplace upgrade houdini-tools`.
+
+### From a local clone
+
+Clone the repo anywhere convenient. Paths below assume the clone lives at `<repo-root>` (e.g. `~/houdini-tools` or `C:\dev\houdini-tools`).
 
 ```bash
 git clone https://github.com/chordee/houdini-tools.git
 ```
 
-The MCP server pulls its own Python dependencies on first run via `uv` — no manual `uv sync` required.
+#### Claude Code
 
-## Testing
+Add the repo as a marketplace in `~/.claude/settings.json`, then enable the plugin:
 
-```bash
-cd mcp-server-houdini-lite
-uv sync --group dev
-uv run pytest
+```json
+"extraKnownMarketplaces": {
+  "houdini-tools": {
+    "source": {
+      "source": "directory",
+      "path": "<repo-root>"
+    }
+  }
+},
+"enabledPlugins": {
+  "houdini-tools@houdini-tools": true
+}
 ```
 
-### Antigravity (CLI & IDE)
+Or run `/plugin marketplace add <repo-root>` inside Claude Code. Reload with `/reload-plugins` (or restart Claude Code) — `houdini-lite` MCP server starts automatically.
+
+#### Codex
+
+```bash
+codex plugin marketplace add "<repo-root>"
+codex plugin add houdini-tools@houdini-tools
+```
+
+Codex reads `.mcp.json` to launch the bundled MCP server. A local install copies the whole working tree, including any `.venv` and caches under `mcp-server-houdini-lite/`.
+
+#### Antigravity (CLI & IDE)
 
 Add the repo's parent directory as a marketplace in `~/.gemini/config/config.json` (or `~/.gemini/settings.json`), then enable the plugin:
 
@@ -67,57 +110,33 @@ Add the repo's parent directory as a marketplace in `~/.gemini/config/config.jso
 
 Reload plugins (or restart your session) — the staged plugin and its MCP servers will load automatically.
 
-### Claude Code
-
-Add the repo's parent directory as a marketplace in `~/.claude/settings.json`, then enable the plugin:
-
-```json
-"extraKnownMarketplaces": {
-  "houdini-tools": {
-    "source": {
-      "source": "directory",
-      "path": "<parent-of-repo-root>"
-    }
-  }
-},
-"enabledPlugins": {
-  "houdini-tools@houdini-tools": true
-}
-```
-
-Or use the `/plugin` UI inside Claude Code to add a local-directory marketplace pointing at the parent directory. Reload with `/reload-plugins` (or restart Claude Code) — `houdini-lite` MCP server starts automatically.
-
-### Codex
-
-Register the repo as a Codex marketplace and enable the plugin:
-
-```bash
-codex plugin marketplace add "<repo-root>"
-```
-
-```toml
-# ~/.codex/config.toml
-[plugins."houdini-tools@houdini-tools"]
-enabled = true
-```
-
-Codex reads `.mcp.json` to launch the bundled MCP server.
-
 ### Manifest reference
 
 | File | Purpose |
 | --- | --- |
+| `.claude-plugin/marketplace.json` | Claude Code marketplace catalog |
 | `.claude-plugin/plugin.json` | Claude Code plugin manifest |
+| `.agents/plugins/marketplace.json` | Codex marketplace catalog |
 | `.codex-plugin/plugin.json` | Codex plugin manifest |
 | `.mcp.json` | Codex MCP server configuration |
 | `plugin.json` | Antigravity plugin manifest |
 | `mcp_config.json` | Antigravity MCP server configuration |
 
+## Testing
+
+```bash
+cd mcp-server-houdini-lite
+uv sync --group dev
+uv run pytest
+```
+
 ## Layout
 
 ```text
 houdini-tools/
+├── .claude-plugin/marketplace.json # Claude Code marketplace catalog
 ├── .claude-plugin/plugin.json     # Claude Code plugin manifest (with MCP server)
+├── .agents/plugins/marketplace.json # Codex marketplace catalog
 ├── .codex-plugin/plugin.json      # Codex plugin manifest
 ├── .mcp.json                      # Codex MCP server config
 ├── plugin.json                    # Antigravity plugin manifest

@@ -1,0 +1,15 @@
+{
+  "name": "houdini-tools",
+  "owner": {
+    "name": "chordee"
+  },
+  "description": "Houdini toolkit for AI agents: CLI workflows, install detection, environment setup, node help, offline docs, and a bgeo/USD/VDB MCP server.",
+  "plugins": [
+    {
+      "name": "houdini-tools",
+      "source": "./",
+      "description": "Houdini toolkit including command-line tools, installation path detection, environment and package configuration, node help authoring, offline documentation lookup, and a bgeo/USD MCP server",
+      "category": "development"
+    }
+  ]
+}
