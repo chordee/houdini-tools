@@ -1,0 +1,25 @@
+{
+ "houdini_version": "22.0.508",
+ "prims": {
+  "/Geo/curve_0": {
+   "attributes": {
+    "curveVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "BasisCurves"
+  }
+ }
+}

@@ -16,10 +16,10 @@ from pathlib import Path
 import pytest
 
 from bgeo_reader import parse_inspect, read_bgeo_clip_metadata
-from blosc_io import read_first_chunk
+from blosc_io import BgeoStream, BloscDecompressError
 
 ORACLE = Path(__file__).parent / "fixtures" / "bjson_oracle"
-COMPLETE_CASES = ["many_attribs", "long_paths", "all_classes"]
+CASES = ["many_attribs", "long_paths", "all_classes", "large"]
 
 
 def _kind(storage):
@@ -32,7 +32,13 @@ def _kind(storage):
 
 def _load(case):
     expected = json.loads((ORACLE / f"{case}.expected.json").read_text(encoding="utf-8"))
-    return expected, parse_inspect(read_first_chunk(ORACLE / f"{case}.bgeo.sc"))
+    with BgeoStream(ORACLE / f"{case}.bgeo.sc") as data:
+        return expected, parse_inspect(data)
+
+
+def _clip_metadata(case):
+    with BgeoStream(ORACLE / f"{case}.bgeo.sc") as data:
+        return read_bgeo_clip_metadata(data)
 
 
 def _attribs(result, scope):
@@ -43,7 +49,7 @@ def _attribs(result, scope):
     )
 
 
-@pytest.mark.parametrize("case", COMPLETE_CASES)
+@pytest.mark.parametrize("case", CASES)
 def test_inspect_matches_houdini(case):
     expected, got = _load(case)
 
@@ -55,44 +61,59 @@ def test_inspect_matches_houdini(case):
         assert _attribs(got, scope) == expected["attributes"][scope], scope
 
 
-def test_truncated_header_is_reported_not_hidden():
-    """The first chunk of 'large' ends inside the attribute section. Counts
-    come earlier and stay exact; the attribute names survive through the
-    summary, but their size and storage are unknown, and the result says so."""
-    expected, got = _load("large")
+def test_header_spanning_chunks_costs_only_the_chunks_it_touches(monkeypatch):
+    """The numeric arrays between attribute definitions are skipped, not
+    decompressed, or reading a multi-GB cache would mean decompressing it."""
+    loaded = []
+    load = BgeoStream._load
+    monkeypatch.setattr(BgeoStream, "_load", lambda self, i: (loaded.append(i), load(self, i)))
 
-    assert got["complete"] is False
-    assert "first Blosc chunk" in got["incomplete_reason"]
-    for key in ("npoints", "nprims", "nvertices"):
-        assert got[key] == expected[key], key
-    assert {a["name"] for a in got["attributes"]["point"]} == {
-        a["name"] for a in expected["attributes"]["point"]
-    }
+    _, got = _load("large")
+
+    assert got["complete"] is True
+    assert len(loaded) < 7, "every chunk of the file was decompressed"
+
+
+@pytest.mark.parametrize("keep", [0.3, 0.9, 0.999])
+def test_truncated_file_is_an_error(tmp_path, keep):
+    """A cache still being written, or cut short by a full disk."""
+    whole = (ORACLE / "large.bgeo.sc").read_bytes()
+    path = tmp_path / "cut.bgeo.sc"
+    path.write_bytes(whole[: int(len(whole) * keep)])
+
+    with pytest.raises(BloscDecompressError, match="truncated"):
+        BgeoStream(path)
+
+
+def test_uncompressed_bgeo_reads_like_the_compressed_one(tmp_path):
+    with BgeoStream(ORACLE / "all_classes.bgeo.sc") as data:
+        plain = tmp_path / "plain.bgeo"
+        plain.write_bytes(data[:])
+
+    with BgeoStream(plain) as data:
+        assert parse_inspect(data) == _load("all_classes")[1]
 
 
 def test_clip_metadata_reads_long_prim_paths():
     """read_bgeo_clip_metadata drives the stitcher's topology and manifest."""
     expected, _ = _load("long_paths")
-    raw = read_first_chunk(ORACLE / "long_paths.bgeo.sc")
 
-    meta = read_bgeo_clip_metadata(raw[4:])
+    meta = _clip_metadata("long_paths")
 
-    assert meta["prim_paths"] == expected["prim_paths"]
+    assert meta["path_values"] == [(expected["prim_paths"], False)]
 
 
 def test_clip_metadata_types_string_attributes_as_strings():
     """A string attribute's file storage is its int32 index table; reporting
     that made the stitcher declare string primvars as int."""
-    raw = read_first_chunk(ORACLE / "all_classes.bgeo.sc")
+    meta = _clip_metadata("all_classes")
 
-    meta = read_bgeo_clip_metadata(raw[4:])
-
-    assert ("name", 1, "string") in meta["point_attribs"]
-    assert ("shop_materialpath", 1, "string") in meta["prim_attribs"]
+    assert ("note", 1, "string") in [a[:3] for a in meta["detail_attribs"]]
+    assert ("shop_materialpath", 1, "string") in [a[:3] for a in meta["prim_attribs"]]
 
 
 def _stream(body: bytes) -> bytes:
-    """A BJSON stream with Houdini's magic, as read_first_chunk returns it."""
+    """A BJSON stream with Houdini's magic."""
     return b"\x7fNSJb" + body
 
 

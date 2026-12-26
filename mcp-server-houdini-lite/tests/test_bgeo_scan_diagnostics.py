@@ -24,7 +24,7 @@ from bgeo_clips import BgeoClipsError
 
 def test_scan_collects_only_the_requested_sequence(tmp_path):
     """Three sequences share the fixture directory; only one may be scanned."""
-    frame_map = bgeo_clips._scan_directory(
+    frame_map, _ = bgeo_clips._scan_directory(
         str(BGEO_SEQ_DIR / "offset_sparse.{frame:04d}.bgeo.sc")
     )
 
@@ -35,7 +35,7 @@ def test_scan_collects_only_the_requested_sequence(tmp_path):
 
 def test_scan_matches_the_template_case_insensitively():
     """Filenames and template may disagree on case; the scan still finds them."""
-    frame_map = bgeo_clips._scan_directory(
+    frame_map, _ = bgeo_clips._scan_directory(
         str(BGEO_SEQ_DIR / "OFFSET_SPARSE.$F4.bgeo.sc")
     )
 

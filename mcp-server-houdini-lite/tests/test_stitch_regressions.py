@@ -18,7 +18,7 @@ def test_bgeo_scan_only_uses_files_matching_the_template(tmp_path, monkeypatch):
         lambda path: {"sample_frame": 1001},
     )
 
-    frame_map = bgeo_clips._scan_directory(
+    frame_map, _ = bgeo_clips._scan_directory(
         str(tmp_path / "target.{frame:04d}.bgeo.sc")
     )
 
@@ -53,12 +53,12 @@ def test_bgeo_auto_detection_uses_sparse_scanned_timeline_even_with_loop(
     monkeypatch.setattr(
         bgeo_clips,
         "_scan_directory",
-        lambda template: {1001: str(first_path), 1003: str(second_path)},
+        lambda template: ({1001: str(first_path), 1003: str(second_path)}, []),
     )
     monkeypatch.setattr(
         bgeo_clips,
         "_read_meta",
-        lambda path: {"primpath": "/Geometry", "prim_paths": []},
+        lambda path: {"primpath": "/Geometry", "path_values": [], "nprims": 1, "other_options": []},
     )
     monkeypatch.setattr(
         bgeo_clips,

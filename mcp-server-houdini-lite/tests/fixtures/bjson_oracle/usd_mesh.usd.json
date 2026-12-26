@@ -1,0 +1,1025 @@
+{
+ "houdini_version": "22.0.508",
+ "prims": {
+  "/Geo/a": {
+   "attributes": {
+    "accelerations": [
+     "vector3f[]",
+     "vertex",
+     null
+    ],
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "normals": [
+     "normal3f[]",
+     "faceVarying",
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:color3_16": [
+     "color3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:color3_32": [
+     "color3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:color3_64": [
+     "color3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:color4_16": [
+     "color4h[]",
+     "vertex",
+     null
+    ],
+    "primvars:color4_32": [
+     "color4f[]",
+     "vertex",
+     null
+    ],
+    "primvars:color4_64": [
+     "color4d[]",
+     "vertex",
+     null
+    ],
+    "primvars:displayColor": [
+     "color3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:displayOpacity": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "primvars:dup": [
+     "float[]",
+     "faceVarying",
+     null
+    ],
+    "primvars:dvec": [
+     "float3",
+     null,
+     null
+    ],
+    "primvars:floats": [
+     "float[]",
+     "constant",
+     null
+    ],
+    "primvars:floats:lengths": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:gain": [
+     "float",
+     null,
+     null
+    ],
+    "primvars:hpoint4_16": [
+     "point3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:hpoint4_32": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:hpoint4_64": [
+     "point3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:id": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:int1_16": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:int1_32": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:int1_64": [
+     "int64[]",
+     "vertex",
+     null
+    ],
+    "primvars:int1_8": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:int2_16": [
+     "int2[]",
+     "vertex",
+     null
+    ],
+    "primvars:int2_32": [
+     "int2[]",
+     "vertex",
+     null
+    ],
+    "primvars:int2_64": [
+     "int64[]",
+     "vertex",
+     2
+    ],
+    "primvars:int2_8": [
+     "int2[]",
+     "vertex",
+     null
+    ],
+    "primvars:int3_16": [
+     "int3[]",
+     "vertex",
+     null
+    ],
+    "primvars:int3_32": [
+     "int3[]",
+     "vertex",
+     null
+    ],
+    "primvars:int3_64": [
+     "int64[]",
+     "vertex",
+     3
+    ],
+    "primvars:int3_8": [
+     "int3[]",
+     "vertex",
+     null
+    ],
+    "primvars:int4_16": [
+     "int4[]",
+     "vertex",
+     null
+    ],
+    "primvars:int4_32": [
+     "int4[]",
+     "vertex",
+     null
+    ],
+    "primvars:int4_64": [
+     "int64[]",
+     "vertex",
+     4
+    ],
+    "primvars:int4_8": [
+     "int4[]",
+     "vertex",
+     null
+    ],
+    "primvars:int5_16": [
+     "int[]",
+     "vertex",
+     5
+    ],
+    "primvars:int5_32": [
+     "int[]",
+     "vertex",
+     5
+    ],
+    "primvars:int5_64": [
+     "int64[]",
+     "vertex",
+     5
+    ],
+    "primvars:int5_8": [
+     "int[]",
+     "vertex",
+     5
+    ],
+    "primvars:material": [
+     "string[]",
+     "uniform",
+     null
+    ],
+    "primvars:material:indices": [
+     "int[]",
+     null,
+     null
+    ],
+    "primvars:normal3_16": [
+     "normal3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:normal3_32": [
+     "normal3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:normal3_64": [
+     "normal3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:note": [
+     "string",
+     null,
+     null
+    ],
+    "primvars:piece": [
+     "int[]",
+     "uniform",
+     null
+    ],
+    "primvars:plain16_16": [
+     "half[]",
+     "vertex",
+     16
+    ],
+    "primvars:plain16_32": [
+     "matrix4d[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain16_64": [
+     "matrix4d[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain1_16": [
+     "half[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain1_32": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain1_64": [
+     "double[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain2_16": [
+     "half2[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain2_32": [
+     "float2[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain2_64": [
+     "double2[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain3_16": [
+     "half3[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain3_32": [
+     "float3[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain3_64": [
+     "double3[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain4_16": [
+     "half4[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain4_32": [
+     "float4[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain4_64": [
+     "double4[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain5_16": [
+     "half[]",
+     "vertex",
+     5
+    ],
+    "primvars:plain5_32": [
+     "float[]",
+     "vertex",
+     5
+    ],
+    "primvars:plain5_64": [
+     "double[]",
+     "vertex",
+     5
+    ],
+    "primvars:plain9_16": [
+     "half[]",
+     "vertex",
+     9
+    ],
+    "primvars:plain9_32": [
+     "matrix3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain9_64": [
+     "matrix3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:point3_16": [
+     "point3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:point3_32": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:point3_64": [
+     "point3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:pscale": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "primvars:quaternion4_16": [
+     "quath[]",
+     "vertex",
+     null
+    ],
+    "primvars:quaternion4_32": [
+     "quatf[]",
+     "vertex",
+     null
+    ],
+    "primvars:quaternion4_64": [
+     "quatd[]",
+     "vertex",
+     null
+    ],
+    "primvars:st": [
+     "texCoord2f[]",
+     "faceVarying",
+     null
+    ],
+    "primvars:strings": [
+     "string[]",
+     "constant",
+     null
+    ],
+    "primvars:strings:indices": [
+     "int[]",
+     null,
+     null
+    ],
+    "primvars:strings:lengths": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:tag": [
+     "string[]",
+     "vertex",
+     null
+    ],
+    "primvars:tag:indices": [
+     "int[]",
+     null,
+     null
+    ],
+    "primvars:take": [
+     "int",
+     null,
+     null
+    ],
+    "primvars:texturecoord2_16": [
+     "texCoord2h[]",
+     "vertex",
+     null
+    ],
+    "primvars:texturecoord2_32": [
+     "texCoord2f[]",
+     "vertex",
+     null
+    ],
+    "primvars:texturecoord2_64": [
+     "texCoord2d[]",
+     "vertex",
+     null
+    ],
+    "primvars:texturecoord3_16": [
+     "texCoord3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:texturecoord3_32": [
+     "texCoord3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:texturecoord3_64": [
+     "texCoord3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:two": [
+     "string[]",
+     "vertex",
+     2
+    ],
+    "primvars:two:indices": [
+     "int[]",
+     null,
+     null
+    ],
+    "primvars:vector3_16": [
+     "vector3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:vector3_32": [
+     "vector3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:vector3_64": [
+     "vector3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:vectors": [
+     "float[]",
+     "constant",
+     3
+    ],
+    "primvars:vectors:lengths": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:vtag": [
+     "string[]",
+     "faceVarying",
+     null
+    ],
+    "primvars:vtag:indices": [
+     "int[]",
+     null,
+     null
+    ],
+    "velocities": [
+     "vector3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/sub/b": {
+   "attributes": {
+    "accelerations": [
+     "vector3f[]",
+     "vertex",
+     null
+    ],
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "normals": [
+     "normal3f[]",
+     "faceVarying",
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:color3_16": [
+     "color3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:color3_32": [
+     "color3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:color3_64": [
+     "color3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:color4_16": [
+     "color4h[]",
+     "vertex",
+     null
+    ],
+    "primvars:color4_32": [
+     "color4f[]",
+     "vertex",
+     null
+    ],
+    "primvars:color4_64": [
+     "color4d[]",
+     "vertex",
+     null
+    ],
+    "primvars:displayColor": [
+     "color3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:displayOpacity": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "primvars:dup": [
+     "float[]",
+     "faceVarying",
+     null
+    ],
+    "primvars:dvec": [
+     "float3",
+     null,
+     null
+    ],
+    "primvars:floats": [
+     "float[]",
+     "constant",
+     null
+    ],
+    "primvars:floats:lengths": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:gain": [
+     "float",
+     null,
+     null
+    ],
+    "primvars:hpoint4_16": [
+     "point3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:hpoint4_32": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:hpoint4_64": [
+     "point3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:id": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:int1_16": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:int1_32": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:int1_64": [
+     "int64[]",
+     "vertex",
+     null
+    ],
+    "primvars:int1_8": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:int2_16": [
+     "int2[]",
+     "vertex",
+     null
+    ],
+    "primvars:int2_32": [
+     "int2[]",
+     "vertex",
+     null
+    ],
+    "primvars:int2_64": [
+     "int64[]",
+     "vertex",
+     2
+    ],
+    "primvars:int2_8": [
+     "int2[]",
+     "vertex",
+     null
+    ],
+    "primvars:int3_16": [
+     "int3[]",
+     "vertex",
+     null
+    ],
+    "primvars:int3_32": [
+     "int3[]",
+     "vertex",
+     null
+    ],
+    "primvars:int3_64": [
+     "int64[]",
+     "vertex",
+     3
+    ],
+    "primvars:int3_8": [
+     "int3[]",
+     "vertex",
+     null
+    ],
+    "primvars:int4_16": [
+     "int4[]",
+     "vertex",
+     null
+    ],
+    "primvars:int4_32": [
+     "int4[]",
+     "vertex",
+     null
+    ],
+    "primvars:int4_64": [
+     "int64[]",
+     "vertex",
+     4
+    ],
+    "primvars:int4_8": [
+     "int4[]",
+     "vertex",
+     null
+    ],
+    "primvars:int5_16": [
+     "int[]",
+     "vertex",
+     5
+    ],
+    "primvars:int5_32": [
+     "int[]",
+     "vertex",
+     5
+    ],
+    "primvars:int5_64": [
+     "int64[]",
+     "vertex",
+     5
+    ],
+    "primvars:int5_8": [
+     "int[]",
+     "vertex",
+     5
+    ],
+    "primvars:material": [
+     "string[]",
+     "uniform",
+     null
+    ],
+    "primvars:material:indices": [
+     "int[]",
+     null,
+     null
+    ],
+    "primvars:normal3_16": [
+     "normal3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:normal3_32": [
+     "normal3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:normal3_64": [
+     "normal3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:note": [
+     "string",
+     null,
+     null
+    ],
+    "primvars:piece": [
+     "int[]",
+     "uniform",
+     null
+    ],
+    "primvars:plain16_16": [
+     "half[]",
+     "vertex",
+     16
+    ],
+    "primvars:plain16_32": [
+     "matrix4d[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain16_64": [
+     "matrix4d[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain1_16": [
+     "half[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain1_32": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain1_64": [
+     "double[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain2_16": [
+     "half2[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain2_32": [
+     "float2[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain2_64": [
+     "double2[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain3_16": [
+     "half3[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain3_32": [
+     "float3[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain3_64": [
+     "double3[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain4_16": [
+     "half4[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain4_32": [
+     "float4[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain4_64": [
+     "double4[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain5_16": [
+     "half[]",
+     "vertex",
+     5
+    ],
+    "primvars:plain5_32": [
+     "float[]",
+     "vertex",
+     5
+    ],
+    "primvars:plain5_64": [
+     "double[]",
+     "vertex",
+     5
+    ],
+    "primvars:plain9_16": [
+     "half[]",
+     "vertex",
+     9
+    ],
+    "primvars:plain9_32": [
+     "matrix3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:plain9_64": [
+     "matrix3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:point3_16": [
+     "point3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:point3_32": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:point3_64": [
+     "point3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:pscale": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "primvars:quaternion4_16": [
+     "quath[]",
+     "vertex",
+     null
+    ],
+    "primvars:quaternion4_32": [
+     "quatf[]",
+     "vertex",
+     null
+    ],
+    "primvars:quaternion4_64": [
+     "quatd[]",
+     "vertex",
+     null
+    ],
+    "primvars:st": [
+     "texCoord2f[]",
+     "faceVarying",
+     null
+    ],
+    "primvars:strings": [
+     "string[]",
+     "constant",
+     null
+    ],
+    "primvars:strings:indices": [
+     "int[]",
+     null,
+     null
+    ],
+    "primvars:strings:lengths": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:tag": [
+     "string[]",
+     "vertex",
+     null
+    ],
+    "primvars:tag:indices": [
+     "int[]",
+     null,
+     null
+    ],
+    "primvars:take": [
+     "int",
+     null,
+     null
+    ],
+    "primvars:texturecoord2_16": [
+     "texCoord2h[]",
+     "vertex",
+     null
+    ],
+    "primvars:texturecoord2_32": [
+     "texCoord2f[]",
+     "vertex",
+     null
+    ],
+    "primvars:texturecoord2_64": [
+     "texCoord2d[]",
+     "vertex",
+     null
+    ],
+    "primvars:texturecoord3_16": [
+     "texCoord3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:texturecoord3_32": [
+     "texCoord3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:texturecoord3_64": [
+     "texCoord3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:two": [
+     "string[]",
+     "vertex",
+     2
+    ],
+    "primvars:two:indices": [
+     "int[]",
+     null,
+     null
+    ],
+    "primvars:vector3_16": [
+     "vector3h[]",
+     "vertex",
+     null
+    ],
+    "primvars:vector3_32": [
+     "vector3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:vector3_64": [
+     "vector3d[]",
+     "vertex",
+     null
+    ],
+    "primvars:vectors": [
+     "float[]",
+     "constant",
+     3
+    ],
+    "primvars:vectors:lengths": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:vtag": [
+     "string[]",
+     "faceVarying",
+     null
+    ],
+    "primvars:vtag:indices": [
+     "int[]",
+     null,
+     null
+    ],
+    "velocities": [
+     "vector3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  }
+ }
+}

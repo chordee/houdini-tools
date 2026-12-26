@@ -13,12 +13,18 @@ USD structure is derived from bgeo detail attributes embedded in the files:
 import math
 import os
 import re
+import struct
+from collections.abc import Iterator
+from typing import NamedTuple
 
-from pxr import Sdf, Usd, UsdGeom, Vt
+from pxr import Sdf, Tf, Usd, UsdGeom, Vt
 
-from bgeo_reader import BJSON_MAGIC, read_bgeo_clip_metadata
+from bgeo_reader import BgeoAttrib, ParseError, read_bgeo_clip_metadata
+from blosc_io import BgeoStream, BloscDecompressError
 from usd_clips import (
+    FRAME_TOKEN_RE,
     anchor_to_output,
+    check_frame_template,
     release_clip_outputs,
     reserve_clip_outputs,
     resolve_filepath,
@@ -36,25 +42,20 @@ class BgeoClipsError(Exception):
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _decompress_bgeo(path: str) -> bytes:
-    """Decompress a .bgeo.sc and return the raw BJSON bytes (magic stripped)."""
-    from blosc_io import read_first_chunk
-    try:
-        raw = read_first_chunk(path)
-    except Exception as e:
-        raise BgeoClipsError(f"failed to decompress {path}: {e}") from e
-    if raw[:4] == BJSON_MAGIC:
-        return raw[4:]
-    raise BgeoClipsError(f"not BJSON data after decompression: {path}")
-
-
 def _read_meta(path: str) -> dict:
-    """Decompress and parse clip metadata from a single .bgeo.sc file."""
-    data = _decompress_bgeo(path)
-    return read_bgeo_clip_metadata(data)
+    """Read the clip configuration from a single .bgeo.sc file."""
+    try:
+        with BgeoStream(path) as data:
+            return read_bgeo_clip_metadata(data)
+    except (OSError, BloscDecompressError, ParseError, struct.error) as e:
+        raise BgeoClipsError(f"could not read {path}: {e}") from e
 
 
-_FRAME_TOKEN_RE = re.compile(r"\{frame(?::[^}]*)?\}|\$F\d*")
+_SAMPLE_FRAME_FIX = (
+    "Houdini's bgeo USD plugin writes time samples only for a cache with a string "
+    "detail attribute of that name, and Value Clips read nothing else. Enable "
+    "Sample Frame ($F) on a USD Configure SOP and write the caches again."
+)
 
 
 def _template_filename_pattern(filepath_template: str) -> re.Pattern:
@@ -62,7 +63,7 @@ def _template_filename_pattern(filepath_template: str) -> re.Pattern:
     filename = os.path.basename(filepath_template)
     parts = []
     position = 0
-    for match in _FRAME_TOKEN_RE.finditer(filename):
+    for match in FRAME_TOKEN_RE.finditer(filename):
         parts.append(re.escape(filename[position:match.start()]))
         parts.append(r"-?\d+")
         position = match.end()
@@ -92,10 +93,13 @@ def _scan_template(filepath_template: str, output_path: str) -> str:
     return beside
 
 
-def _scan_directory(filepath_template: str) -> dict[int, str]:
+def _scan_directory(filepath_template: str) -> tuple[dict[int, str], list[dict]]:
     """
-    Scan the directory implied by filepath_template for all .bgeo.sc files,
-    read their usdconfigsampleframe, and return {frame: path}.
+    Scan the directory implied by filepath_template for all .bgeo.sc files and
+    read their usdconfigsampleframe.
+
+    Returns ({frame: path}, skipped), where skipped lists the files that match
+    the template but cannot be placed on the timeline, as {path, reason}.
     """
     directory = os.path.dirname(os.path.abspath(filepath_template))
     if not os.path.isdir(directory):
@@ -106,6 +110,7 @@ def _scan_directory(filepath_template: str) -> dict[int, str]:
     bgeo_count = 0
     matched_count = 0
     unreadable_count = 0
+    skipped: list[dict] = []
     for fname in sorted(os.listdir(directory)):
         if not fname.lower().endswith(".bgeo.sc"):
             continue
@@ -117,12 +122,17 @@ def _scan_directory(filepath_template: str) -> dict[int, str]:
         try:
             meta = _read_meta(fpath)
         except Exception as e:
-            print(f"[WARNING] skipped unreadable file: {fname}: {e}")
+            skipped.append({"path": fpath, "reason": str(e)})
             unreadable_count += 1
             continue
 
         sample_frame = meta["sample_frame"]
         if sample_frame is None:
+            text = meta["sample_frame_text"]
+            skipped.append({"path": fpath, "reason": (
+                "no string detail attribute usdconfigsampleframe" if text is None
+                else f"usdconfigsampleframe is not a whole frame number: {text!r}"
+            )})
             continue
         if sample_frame in frame_map:
             raise BgeoClipsError(
@@ -143,49 +153,140 @@ def _scan_directory(filepath_template: str) -> dict[int, str]:
         if unreadable_count == matched_count:
             raise BgeoClipsError(
                 f"all {matched_count} file(s) matching the template in {directory} "
-                f"are unreadable; see the warnings above for the parse errors"
+                f"are unreadable (first: {skipped[0]['reason']})"
             )
         raise BgeoClipsError(
             f"{matched_count - unreadable_count} readable file(s) match the template "
-            f"in {directory}, but none declare usdconfigsampleframe; "
-            f"pass frame_range explicitly"
+            f"in {directory}, but none declare a usable usdconfigsampleframe. "
+            f"{_SAMPLE_FRAME_FIX}"
         )
-    return frame_map
+    return frame_map, skipped
 
 
 # ---------------------------------------------------------------------------
 # USD type helpers
 # ---------------------------------------------------------------------------
 
-# Maps (storage, size) → Sdf.ValueTypeNames token
-# Only covers common Houdini point/prim attribute types.
-_BGEO_TO_SDF: dict[tuple, object] = {
-    ("fpreal32", 1): Sdf.ValueTypeNames.Float,
-    ("fpreal32", 2): Sdf.ValueTypeNames.Float2,
-    ("fpreal32", 3): Sdf.ValueTypeNames.Float3,
-    ("fpreal32", 4): Sdf.ValueTypeNames.Float4,
-    ("fpreal64", 1): Sdf.ValueTypeNames.Double,
-    ("fpreal64", 3): Sdf.ValueTypeNames.Double3,
-    ("int32",    1): Sdf.ValueTypeNames.Int,
-    ("int32",    3): Sdf.ValueTypeNames.Int3,
-    ("int64",    1): Sdf.ValueTypeNames.Int64,
+# The tables below reproduce what Houdini's bgeo USD file format plugin does with
+# a SOP attribute. Clips supply values only to attributes whose name matches, so a
+# name that differs here silently drops the animation. tests/fixtures/bjson_oracle
+# records the plugin's own output for comparison.
+
+class _UsdAttrib(NamedTuple):
+    name: str
+    type: Sdf.ValueTypeName
+    interpolation: str
+    element_size: int = 1
+
+
+# Attribute class → interpolation, in the order the plugin prefers them when one
+# name exists on several.
+_SCOPES = {
+    "vertex": UsdGeom.Tokens.faceVarying,
+    "point":  UsdGeom.Tokens.vertex,
+    "prim":   UsdGeom.Tokens.uniform,
+    "detail": UsdGeom.Tokens.constant,
 }
 
-# Well-known Houdini attribute → USD schema attribute name
-_HOUDINI_TO_USD_ATTR: dict[str, str] = {
-    "P":  "points",
-    "N":  "normals",
-    "Cd": "primvars:displayColor",
-    "uv": "primvars:st",
+# Houdini attribute → (USD attribute, value type), whatever its storage.
+_RENAMED = {
+    "P":     ("points",                  "point3f"),
+    "N":     ("normals",                 "normal3f"),
+    "v":     ("velocities",              "vector3f"),
+    "accel": ("accelerations",           "vector3f"),
+    "Cd":    ("primvars:displayColor",   "color3f"),
+    "Alpha": ("primvars:displayOpacity", "float"),
+    "uv":    ("primvars:st",             "texCoord2f"),
+    "displayColor": ("primvars:displayColor", "color3f"),
 }
+# Only the first of these a cache has becomes the widths of a Points prim.
+_WIDTH_ATTRIBS = ("widths", "width", "pscale")
 
 
-def _sdf_type(storage: str, size: int) -> object:
-    return _BGEO_TO_SDF.get((storage, size), Sdf.ValueTypeNames.Token)
+def _renamed_attribs(meta: dict, on_points: bool) -> dict[str, tuple[str, str]]:
+    names = {a.name for scope in _SCOPES for a in meta[f"{scope}_attribs"]}
+    renamed = dict(_RENAMED)
+    if "st" in names:
+        del renamed["uv"]
+    if on_points:
+        renamed["id"] = ("ids", "int64")
+        for name in _WIDTH_ATTRIBS:
+            if name in names:
+                renamed[name] = ("widths", "float")
+                break
+    return renamed
 
 
-def _usd_attr_name(houdini_name: str) -> str:
-    return _HOUDINI_TO_USD_ATTR.get(houdini_name, houdini_name)
+# (type info, tuple size) → role type, completed by the precision suffix.
+_ROLE_TYPES: dict[tuple[str | None, int], str] = {
+    ("point", 3):        "point3",
+    ("hpoint", 4):       "point3",
+    ("vector", 3):       "vector3",
+    ("normal", 3):       "normal3",
+    ("color", 3):        "color3",
+    ("color", 4):        "color4",
+    ("quaternion", 4):   "quat",
+    ("texturecoord", 2): "texCoord2",
+    ("texturecoord", 3): "texCoord3",
+}
+_FLOAT_STORAGE = {"fpreal16": ("half", "h"), "fpreal32": ("float", "f"), "fpreal64": ("double", "d")}
+_MATRIX_TYPES = {9: "matrix3d", 16: "matrix4d"}
+
+
+def _value_type_name(attrib: BgeoAttrib) -> tuple[str, int]:
+    """The scalar USD type of one element, and how many make up a value."""
+    if attrib.storage == "string":
+        return "string", attrib.size
+    is_float = attrib.storage in _FLOAT_STORAGE
+    base, suffix = _FLOAT_STORAGE.get(attrib.storage, ("int64" if attrib.storage == "int64" else "int", ""))
+    if attrib.kind == "arraydata" or base == "int64":
+        return base, attrib.size
+    if is_float and (attrib.role, attrib.size) in _ROLE_TYPES:
+        return _ROLE_TYPES[attrib.role, attrib.size] + suffix, 1
+    if base in ("float", "double") and attrib.size in _MATRIX_TYPES:
+        return _MATRIX_TYPES[attrib.size], 1
+    if attrib.size in (2, 3, 4):
+        return f"{base}{attrib.size}", 1
+    return base, attrib.size
+
+
+def _usd_attribs(meta: dict, on_points: bool) -> Iterator[_UsdAttrib]:
+    """The USD attributes the bgeo plugin exposes for a cache's attributes."""
+    renames = _renamed_attribs(meta, on_points)
+    seen = set()
+    for scope, interpolation in _SCOPES.items():
+        for attrib in meta[f"{scope}_attribs"]:
+            # usd* attributes configure the plugin; dictionaries are not exported.
+            if attrib.name in seen or attrib.name.startswith("usd") or attrib.kind == "dict":
+                continue
+            seen.add(attrib.name)
+
+            renamed = renames.get(attrib.name)
+            if renamed and not (scope == "detail" and attrib.name == "uv"):
+                name, type_name = renamed
+                if name not in seen:
+                    seen.add(name)
+                    yield _UsdAttrib(name, _array_type(type_name), interpolation)
+                continue
+
+            name = f"primvars:{attrib.name}"
+            type_name, element_size = _value_type_name(attrib)
+            if attrib.kind in ("arraydata", "stringarray"):
+                yield _UsdAttrib(name, _array_type(type_name), UsdGeom.Tokens.constant, element_size)
+                yield _UsdAttrib(f"{name}:lengths", _array_type("int"), interpolation)
+            elif scope == "detail":
+                yield _UsdAttrib(name, Sdf.ValueTypeNames.Find(type_name), interpolation)
+                continue
+            else:
+                yield _UsdAttrib(name, _array_type(type_name), interpolation, element_size)
+            if attrib.storage == "string":
+                # Strings are written once each and indexed. Without the
+                # indices the primvar reads as its table of unique values.
+                yield _UsdAttrib(f"{name}:indices", _array_type("int"), "")
+
+
+def _array_type(type_name: str) -> Sdf.ValueTypeName:
+    return Sdf.ValueTypeNames.Find(f"{type_name}[]")
 
 
 # ---------------------------------------------------------------------------
@@ -248,123 +349,107 @@ def _write_clips_layer(
 
 
 # ---------------------------------------------------------------------------
-# Topology / manifest generation helpers
-# ---------------------------------------------------------------------------
-
-def _write_attribs(prim, pvapi, attribs: list[tuple], interp) -> int:
-    """Author attribute stubs with the given USD interpolation token.
-
-    primvars (names mapped to primvars:*) are created via PrimvarsAPI so the
-    interpolation metadata is properly encoded.  Built-in schema attributes
-    (points, normals, etc.) that don't start with primvars: are created as
-    plain attributes; interpolation metadata is only set when non-vertex
-    (vertex is the implicit default for point-class data in USD).
-
-    Returns the number of attributes authored.
-    """
-    count = 0
-    for (name, size, storage) in attribs:
-        usd_name = _usd_attr_name(name)
-        sdf_type  = _sdf_type(storage, size)
-        if usd_name.startswith("primvars:"):
-            pvapi.CreatePrimvar(usd_name[len("primvars:"):], sdf_type, interp)
-        else:
-            attr = prim.CreateAttribute(usd_name, sdf_type)
-            if interp != UsdGeom.Tokens.vertex:
-                attr.SetMetadata("interpolation", str(interp))
-        count += 1
-    return count
-
-
-# ---------------------------------------------------------------------------
 # Topology / manifest generation
 # ---------------------------------------------------------------------------
 
-def _generate_topology_from_bgeo(probe_path: str, topology_path: str, primpath: str) -> None:
+# Primitive types the plugin turns into a Mesh. "Poly" is what older versions
+# wrote for "Polygon".
+_MESH_PRIM_TYPES = {"Polygon", "PolySoup", "Poly"}
+
+# Where the plugin puts a cache without usdconfigpathprefix.
+_DEFAULT_PATH_PREFIX = "/Geometry"
+
+
+def _unsupported_prim_types(meta: dict, probe_path: str) -> list[str]:
+    """Primitive types in the probe that the generated layers do not cover.
+
+    Raises when nothing in it is covered: the prims declared for such a cache
+    would match nothing in the clips.
     """
-    Build a topology.usd from bgeo prim paths and attribute metadata.
+    if meta["npoints"] == 0:
+        raise BgeoClipsError(
+            f"the probe file has no geometry to describe: {probe_path}. "
+            f"Pass probe_frame for a frame that has some."
+        )
+    if meta["nprims"] == 0:
+        return []
+    unsupported = [t for t in meta["prim_types"] if t not in _MESH_PRIM_TYPES]
+    if meta["prim_types_complete"] and len(unsupported) == len(meta["prim_types"]):
+        raise BgeoClipsError(
+            f"cannot generate topology for {probe_path}: it holds {unsupported}, and only "
+            f"polygon meshes and points without primitives are supported"
+        )
+    if meta["nvertices"] < meta["npoints"]:
+        # A vertex uses one point, so some points are certainly loose. Telling
+        # whether any are in the other case would take reading the topology.
+        unsupported.append("loose points")
+    return unsupported
 
-    This file is a sublayer of the main USD, so attribute metadata authored
-    here (e.g. primvar interpolation) participates in composition.
-    Does NOT read geometry data — only uses BJSON attribute metadata.
 
-    Fallback: when the bgeo has no 'path' primitive attribute (single-mesh
-    case), author a single Mesh at <primpath>/mesh_0 to match the bgeo USD
-    file format plugin's runtime prim hierarchy.
+def _geometry_paths(meta: dict) -> list[str]:
+    """The prims the plugin splits a cache into.
+
+    Each element goes to the prim named by the first of its path attributes
+    that is set, or to the plugin's default name when none is. Which elements
+    those are is not worked out: when some have no 'path' and there is a 'name'
+    too, all of its values are listed, and one that no element ends up using
+    is a prim without data.
     """
-    meta = _read_meta(probe_path)
-    prim_paths     = meta["prim_paths"] or [f"{primpath.rstrip('/')}/mesh_0"]
-    point_attribs  = meta["point_attribs"]   # [(name, size, storage), ...]
-    prim_attribs   = meta["prim_attribs"]
-    vertex_attribs = meta["vertex_attribs"]
-    detail_attribs = meta["detail_attribs"]
-
-    topo_stage = Usd.Stage.CreateNew(topology_path)
-    for pp in prim_paths:
-        prim  = topo_stage.DefinePrim(pp, "Mesh")
-        pvapi = UsdGeom.PrimvarsAPI(prim)
-
-        _write_attribs(prim, pvapi, point_attribs,  UsdGeom.Tokens.vertex)
-        _write_attribs(prim, pvapi, prim_attribs,   UsdGeom.Tokens.uniform)
-        _write_attribs(prim, pvapi, vertex_attribs, UsdGeom.Tokens.faceVarying)
-        _write_attribs(prim, pvapi, detail_attribs, UsdGeom.Tokens.constant)
-
-    # set defaultPrim to the top-level prim
-    top = Sdf.Path(prim_paths[0]).GetPrefixes()[0]
-    top_prim = topo_stage.GetPrimAtPath(top)
-    if top_prim.IsValid():
-        topo_stage.SetDefaultPrim(top_prim)
-
-    topo_stage.GetRootLayer().Save()
-    print(f"[INFO] Topology written → {topology_path}")
+    prefix = meta["primpath"] or _DEFAULT_PATH_PREFIX
+    paths = []
+    for values, some_unset in meta["path_values"]:
+        for value in values:
+            names = [Tf.MakeValidIdentifier(n) for n in value.split("/") if n]
+            paths.append("/".join(["" if value.startswith("/") else prefix, *names]))
+        if not some_unset:
+            break
+    else:
+        paths.append(f"{prefix}/{'mesh_0' if meta['nprims'] else 'points_0'}")
+    return list(dict.fromkeys(paths))
 
 
-def _generate_manifest_from_bgeo(probe_path: str, manifest_path: str, primpath: str) -> None:
+def _write_geometry_layer(layer_path: str, meta: dict, primpath: str, is_manifest: bool) -> None:
     """
-    Build a manifest.usd listing animated attributes with correct interpolation.
+    Declare the prims and attributes the clips carry, without any values.
 
-    Covers all four bgeo attribute classes:
-      pointattributes  → vertex
-      primitiveattributes → uniform
-      vertexattributes → faceVarying
-      detailattributes → constant
-
-    Mesh topology (faceVertexCounts / faceVertexIndices) is added explicitly
-    because it lives in the bgeo primitives section, not as named attributes.
-
-    Falls back to a single Mesh at <primpath>/mesh_0 when the bgeo has no
-    'path' primitive attribute.
+    The topology layer is sublayered by the output, so the prims exist there
+    and attribute metadata such as interpolation takes part in composition.
+    The manifest tells USD which attributes to look for in the clips; one it
+    does not list is never read.
     """
-    meta = _read_meta(probe_path)
-    prim_paths     = meta["prim_paths"] or [f"{primpath.rstrip('/')}/mesh_0"]
-    point_attribs  = meta["point_attribs"]
-    prim_attribs   = meta["prim_attribs"]
-    vertex_attribs = meta["vertex_attribs"]
-    detail_attribs = meta["detail_attribs"]
+    on_points = meta["nprims"] == 0
+    attribs = list(_usd_attribs(meta, on_points))
 
-    mfst_stage = Usd.Stage.CreateNew(manifest_path)
+    stage = Usd.Stage.CreateNew(layer_path)
+    for path in _geometry_paths(meta):
+        prim = stage.DefinePrim(path, "Points" if on_points else "Mesh")
+        primvars = UsdGeom.PrimvarsAPI(prim)
+        for attrib in attribs:
+            if attrib.name.startswith("primvars:") and attrib.interpolation:
+                primvar = primvars.CreatePrimvar(
+                    attrib.name.removeprefix("primvars:"), attrib.type, attrib.interpolation
+                )
+                if attrib.element_size > 1:
+                    primvar.SetElementSize(attrib.element_size)
+                continue
+            attr = prim.CreateAttribute(attrib.name, attrib.type, custom=False)
+            # vertex is what USD assumes for the schema attributes.
+            if attrib.interpolation not in ("", UsdGeom.Tokens.vertex):
+                attr.SetMetadata("interpolation", attrib.interpolation)
 
-    _MESH_TOPOLOGY_ATTRS = [
-        ("faceVertexCounts",  Sdf.ValueTypeNames.IntArray),
-        ("faceVertexIndices", Sdf.ValueTypeNames.IntArray),
-    ]
+        if is_manifest:
+            prim.CreateAttribute("extent", Sdf.ValueTypeNames.Float3Array, custom=False)
+            if not on_points:
+                for name in ("faceVertexCounts", "faceVertexIndices"):
+                    prim.CreateAttribute(name, Sdf.ValueTypeNames.IntArray, custom=False)
+        elif not on_points:
+            # The plugin writes these as defaults, which clips do not carry.
+            mesh = UsdGeom.Mesh(prim)
+            mesh.CreateOrientationAttr(UsdGeom.Tokens.leftHanded)
+            mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
 
-    animated_count = 0
-    for pp in prim_paths:
-        prim  = mfst_stage.DefinePrim(pp, "Mesh")
-        pvapi = UsdGeom.PrimvarsAPI(prim)
-
-        for usd_name, sdf_type in _MESH_TOPOLOGY_ATTRS:
-            prim.CreateAttribute(usd_name, sdf_type)
-            animated_count += 1
-
-        animated_count += _write_attribs(prim, pvapi, point_attribs,  UsdGeom.Tokens.vertex)
-        animated_count += _write_attribs(prim, pvapi, prim_attribs,   UsdGeom.Tokens.uniform)
-        animated_count += _write_attribs(prim, pvapi, vertex_attribs, UsdGeom.Tokens.faceVarying)
-        animated_count += _write_attribs(prim, pvapi, detail_attribs, UsdGeom.Tokens.constant)
-
-    mfst_stage.GetRootLayer().Save()
-    print(f"[INFO] Manifest written → {manifest_path}  ({animated_count} animated attribute(s))")
+    stage.GetRootLayer().defaultPrim = Sdf.Path(primpath).GetPrefixes()[0].name
+    stage.GetRootLayer().Save()
 
 
 # ---------------------------------------------------------------------------
@@ -417,10 +502,16 @@ def stitch_bgeo_clips(
         # --- 1. Build frame map {scene_frame: bgeo_path} ---
         auto_detected_frame_range = frame_range is None
         frame_map: dict[int, str] = {}
+        skipped: list[dict] = []
         if frame_range is None:
             # _scan_directory raises with a cause-specific message when it finds
             # nothing, so frame_map is non-empty here.
-            frame_map = _scan_directory(_scan_template(filepath_template, output_path))
+            frame_map, skipped = _scan_directory(_scan_template(filepath_template, output_path))
+            if skipped and strict:
+                raise BgeoClipsError(
+                    f"strict mode: {len(skipped)} file(s) matching the template cannot be "
+                    f"used (first: {skipped[0]['path']}: {skipped[0]['reason']})"
+                )
             sorted_frames = sorted(frame_map.keys())
             frame_range = (sorted_frames[0], sorted_frames[-1])
             filepaths = [frame_map[f] for f in sorted_frames]
@@ -433,6 +524,7 @@ def stitch_bgeo_clips(
                     f"invalid frame_range: start ({frame_range[0]}) > end ({frame_range[1]})"
                 )
             all_frames = list(range(frame_range[0], frame_range[1] + 1))
+            check_frame_template(filepath_template, len(all_frames), BgeoClipsError)
             filepaths = [resolve_filepath(filepath_template, f) for f in all_frames]
             file_frames = all_frames
 
@@ -479,13 +571,13 @@ def stitch_bgeo_clips(
 
         # --- 4. Auto-detect primpath ---
         probe_meta = _read_meta(probe_path)
+        if not auto_detected_frame_range and probe_meta["sample_frame_text"] is None:
+            raise BgeoClipsError(
+                f"no string detail attribute usdconfigsampleframe in {probe_path}. "
+                f"{_SAMPLE_FRAME_FIX}"
+            )
         if primpath is None:
-            primpath = probe_meta["primpath"]
-            if not primpath:
-                raise BgeoClipsError(
-                    "usdconfigpathprefix not found in probe bgeo.sc; "
-                    "specify primpath explicitly."
-                )
+            primpath = probe_meta["primpath"] or _DEFAULT_PATH_PREFIX
             print(f"[INFO] Auto-detected primpath: {primpath}")
 
         if not Sdf.Path(primpath).IsAbsolutePath():
@@ -493,32 +585,21 @@ def stitch_bgeo_clips(
                 f"primpath must be an absolute USD path (e.g. '/Geometry'), got: {primpath!r}"
             )
 
-        # --- 4b. Cross-check: every 'path' attribute value must be a descendant
-        # of primpath. A mismatch means the bgeo was authored with inconsistent
-        # USD configuration (e.g. path='/Geo/X' but usdconfigpathprefix='/Geometry')
-        # and the resulting USD clip stage would attach time samples to the wrong
-        # branch. Surface this loudly instead of producing a broken output.
-        bgeo_prim_paths = probe_meta["prim_paths"]
-        if bgeo_prim_paths:
-            primpath_sdf = Sdf.Path(primpath)
-            non_absolute = [pp for pp in bgeo_prim_paths if not Sdf.Path(pp).IsAbsolutePath()]
-            if non_absolute:
-                raise BgeoClipsError(
-                    f"bgeo 'path' attribute value(s) {non_absolute} are not absolute USD "
-                    f"paths (probe: {probe_path}). Only absolute paths are supported."
-                )
-            misplaced = [
-                pp for pp in bgeo_prim_paths
-                if not Sdf.Path(pp).HasPrefix(primpath_sdf)
-            ]
-            if misplaced:
-                raise BgeoClipsError(
-                    f"bgeo 'path' attribute value(s) {misplaced} are not descendants of "
-                    f"usdconfigpathprefix '{primpath}' (probe: {probe_path}). "
-                    f"This stitcher requires every 'path' value to share the '{primpath}' "
-                    f"prefix so clip samples reach the Mesh prim(s). Fix the source bgeo, "
-                    f"or pass primpath explicitly."
-                )
+        # --- 4b. Cross-check: every prim in the clips must be a descendant of
+        # primpath. The plugin places an absolute 'path' value as it is, outside
+        # usdconfigpathprefix too, and clip samples would not reach it there.
+        # Surface this loudly instead of producing a broken output.
+        misplaced = [
+            path for path in _geometry_paths(probe_meta)
+            if not Sdf.Path(path).HasPrefix(Sdf.Path(primpath))
+        ]
+        if misplaced:
+            raise BgeoClipsError(
+                f"Houdini reads {misplaced} from {probe_path}, which are not descendants of "
+                f"primpath '{primpath}', so clip samples would not reach them. Pass a "
+                f"primpath that contains them all, or make the 'path' attribute and "
+                f"usdconfigpathprefix agree."
+            )
 
         # --- 5. Scene range and loop ---
         default_scene_range = scene_range is None
@@ -563,13 +644,16 @@ def stitch_bgeo_clips(
 
         print(f"[INFO] Scene frames: {scene_frames[0]}–{scene_frames[-1]}  ({len(scene_frames)} frames)")
 
-        # --- 7. Generate topology ---
+        # --- 7. Generate topology and manifest ---
+        unsupported: list[str] = []
+        if gen_topology or gen_manifest:
+            unsupported = _unsupported_prim_types(probe_meta, probe_path)
         if gen_topology:
-            _generate_topology_from_bgeo(probe_path, topology_path, primpath)
-
-        # --- 8. Generate manifest ---
+            _write_geometry_layer(topology_path, probe_meta, primpath, is_manifest=False)
+            print(f"[INFO] Topology written → {topology_path}")
         if gen_manifest:
-            _generate_manifest_from_bgeo(probe_path, manifest_path, primpath)
+            _write_geometry_layer(manifest_path, probe_meta, primpath, is_manifest=True)
+            print(f"[INFO] Manifest written → {manifest_path}")
 
         # bgeo.sc has no FPS metadata, so the caller must provide it (default 24).
         print(f"[INFO] FPS: {fps}")
@@ -611,6 +695,9 @@ def stitch_bgeo_clips(
             "scene_range": list(scene_range),
             "frame_count": len(scene_frames),
             "missing_files": missing,
+            "skipped_files": skipped,
+            "unsupported_geometry": unsupported,
+            "unsupported_options": probe_meta["other_options"],
         }
     except BaseException:
         release_clip_outputs(reserved)

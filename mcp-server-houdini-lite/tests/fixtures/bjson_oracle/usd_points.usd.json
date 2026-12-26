@@ -1,0 +1,140 @@
+{
+ "houdini_version": "22.0.508",
+ "prims": {
+  "/Geo/v0": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "ids": [
+     "int64[]",
+     "vertex",
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:age": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "primvars:displayColor": [
+     "color3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:pscale": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "velocities": [
+     "vector3f[]",
+     "vertex",
+     null
+    ],
+    "widths": [
+     "float[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Points"
+  },
+  "/Geo/v1": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "ids": [
+     "int64[]",
+     "vertex",
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:age": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "primvars:displayColor": [
+     "color3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:pscale": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "velocities": [
+     "vector3f[]",
+     "vertex",
+     null
+    ],
+    "widths": [
+     "float[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Points"
+  },
+  "/Geo/v2": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "ids": [
+     "int64[]",
+     "vertex",
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:age": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "primvars:displayColor": [
+     "color3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:pscale": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "velocities": [
+     "vector3f[]",
+     "vertex",
+     null
+    ],
+    "widths": [
+     "float[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Points"
+  }
+ }
+}
