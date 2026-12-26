@@ -117,6 +117,21 @@ def test_merging_into_custom_layer_data_keeps_the_types_of_the_rest(tmp_path):
     assert {k: type(v) for k, v in after.items()} == {k: type(v) for k, v in before.items()}
 
 
+def test_booleans_do_not_pass_for_the_numbers_they_replace(tmp_path):
+    path = str(tmp_path / "a.usda")
+    layer = Sdf.Layer.CreateNew(path)
+    layer.customLayerData = {"list": Vt.IntArray([1, 0]), "scalar": 1}
+    layer.Save()
+
+    with pytest.raises(UsdOpenError, match="list of strings, of booleans or of numbers"):
+        write_layer_metadata(path, {"customLayerData": {"list": [True, 0]}})
+    write_layer_metadata(path, {"customLayerData": {"list": [True, False], "scalar": True}})
+
+    data = _from_disk(path).customLayerData
+    assert data["list"] == Vt.BoolArray([True, False]) and isinstance(data["list"], Vt.BoolArray)
+    assert data["scalar"] is True
+
+
 @pytest.mark.parametrize("exact", [[2**53, 0.5], [-(2**60), 0.5], [1, 2.5], [float("nan"), 1]])
 def test_mixed_numbers_are_stored_when_a_double_holds_them(tmp_path, exact):
     path = _write(tmp_path / "a.usda", "")

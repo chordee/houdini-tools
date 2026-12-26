@@ -170,6 +170,13 @@ def _validate_expression_variables(value):
             )
 
 
+def _same_json(a, b) -> bool:
+    """a == b, except that true is not 1."""
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(_same_json, a, b))
+    return isinstance(a, bool) == isinstance(b, bool) and a == b
+
+
 def _to_dictionary_value(value, where: str, current=None):
     """Convert a JSON value to one that USD can write inside a dictionary.
 
@@ -185,8 +192,7 @@ def _to_dictionary_value(value, where: str, current=None):
     if isinstance(value, dict):
         current = current if isinstance(current, dict) else {}
         return {k: _to_dictionary_value(v, f"{where}[{k!r}]", current.get(k)) for k, v in value.items()}
-    if (current is not None and isinstance(value, bool) == isinstance(current, bool)
-            and _dictionary_to_json(current) == value):
+    if current is not None and _same_json(_dictionary_to_json(current), value):
         return current
     if value is None:
         raise UsdOpenError(f"{where} is null, which a USD dictionary cannot hold; leave the key out")

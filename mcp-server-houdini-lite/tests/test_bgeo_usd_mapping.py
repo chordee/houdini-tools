@@ -172,11 +172,34 @@ def test_explicit_range_accepts_any_sample_frame_text(tmp_path, monkeypatch, tex
     assert result["frame_count"] == 3
 
 
-def test_scan_that_cannot_place_the_caches_suggests_an_explicit_range(tmp_path, monkeypatch):
-    _with_meta(monkeypatch, sample_frame_text="5.5", sample_frame=None)
+@pytest.mark.parametrize("texts, rewrite, explicit_range, unreadable", [
+    ([None, None], True, False, False),
+    (["5.5", "abc"], False, True, False),
+    ([None, "5.5"], True, True, False),
+    ([None, "unreadable"], True, False, True),
+    (["unreadable", "5.5"], False, True, True),
+])
+def test_scan_that_places_no_file_gives_the_fix_for_each_cause(
+    tmp_path, monkeypatch, texts, rewrite, explicit_range, unreadable,
+):
+    for frame, text in enumerate(texts, 1):
+        (tmp_path / f"a.{frame}.bgeo.sc").write_text(str(text))
 
-    with pytest.raises(BgeoClipsError, match=r"'5\.5'.*Pass frame_range"):
-        stitch_bgeo_clips(str(BGEO_SEQ_DIR / "configured.$F.bgeo.sc"), str(tmp_path / "out.usda"))
+    def read_meta(path, with_parts=True):
+        text = Path(path).read_text()
+        if text == "unreadable":
+            raise BgeoClipsError(f"could not read {path}")
+        return {"sample_frame": None, "sample_frame_text": None if text == "None" else text}
+
+    monkeypatch.setattr(bgeo_clips, "_read_meta", read_meta)
+
+    with pytest.raises(BgeoClipsError) as error:
+        stitch_bgeo_clips(str(tmp_path / "a.$F.bgeo.sc"), str(tmp_path / "out.usda"))
+
+    message = str(error.value)
+    assert ("write the caches again" in message) == rewrite
+    assert ("Pass a frame_range" in message) == explicit_range
+    assert ("could not be read" in message) == unreadable
 
 
 def test_topology_carries_the_mesh_defaults_clips_cannot(tmp_path):

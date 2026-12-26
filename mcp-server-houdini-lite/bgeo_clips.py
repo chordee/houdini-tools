@@ -55,6 +55,7 @@ def _read_meta(path: str, with_parts: bool = True) -> dict:
 
 
 _NO_SAMPLE_FRAME = "no string detail attribute usdconfigsampleframe"
+_NOT_A_FRAME = "usdconfigsampleframe is not a whole frame number"
 _SAMPLE_FRAME_FIX = (
     "Houdini's bgeo USD plugin writes time samples only for a cache with a string "
     "detail attribute of that name, and Value Clips read nothing else. Enable "
@@ -135,7 +136,7 @@ def _scan_directory(filepath_template: str) -> tuple[dict[int, str], list[dict]]
             text = meta["sample_frame_text"]
             unusable.append({"path": fpath, "reason": (
                 _NO_SAMPLE_FRAME if text is None
-                else f"usdconfigsampleframe is not a whole frame number: {text!r}"
+                else f"{_NOT_A_FRAME}: {text!r}"
             )})
             continue
         if sample_frame in frame_map:
@@ -159,13 +160,17 @@ def _scan_directory(filepath_template: str) -> tuple[dict[int, str], list[dict]]
                 f"all {matched_count} file(s) matching the template in {directory} "
                 f"are unreadable (first: {unusable[0]['reason']})"
             )
-        raise BgeoClipsError(
-            f"{matched_count - unreadable_count} readable file(s) match the template "
-            f"in {directory}, but none declare a usable usdconfigsampleframe "
-            f"(first: {unusable[0]['reason']}). "
-            + (_SAMPLE_FRAME_FIX if all(_NO_SAMPLE_FRAME in u["reason"] for u in unusable) else
-               "Pass frame_range to take the frame numbers from the file names instead.")
-        )
+        message = f"none of the {matched_count} file(s) matching the template in {directory} can be placed by frame."
+        if missing := [u["path"] for u in unusable if u["reason"] == _NO_SAMPLE_FRAME]:
+            message += f" {len(missing)} with {_NO_SAMPLE_FRAME} (first: {missing[0]}): {_SAMPLE_FRAME_FIX}"
+        if misnumbered := [u for u in unusable if u["reason"].startswith(_NOT_A_FRAME)]:
+            message += (
+                f" {len(misnumbered)} where {misnumbered[0]['reason']} (first: {misnumbered[0]['path']}): "
+                f"Pass a frame_range that covers only these, to take the frame numbers from the file names."
+            )
+        if unreadable_count:
+            message += f" {unreadable_count} could not be read."
+        raise BgeoClipsError(message)
     return frame_map, unusable
 
 
