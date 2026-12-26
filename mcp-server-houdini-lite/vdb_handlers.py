@@ -11,6 +11,7 @@ from mcp.server import MCPServer
 from mcp.shared.exceptions import MCPError
 from pydantic import Field
 
+from tool_policy import CREATES, READS, usd_exclusive
 from vdb_clips import VdbStitchError, stitch_vdb_volume_usd
 from vdb_tools import VdbParseError, read_vdb_inspect
 
@@ -18,9 +19,10 @@ _VDB_FRAME_RE = re.compile(r"^(.*)\.(\d+)\.vdb$", re.IGNORECASE)
 
 
 def register(mcp: MCPServer) -> None:
-    mcp.tool()(vdb_inspect)
-    mcp.tool()(vdb_stitch_volume_usd)
-    mcp.tool()(vdb_list_sequence)
+    read = mcp.tool(annotations=READS)
+    read(vdb_inspect)
+    mcp.tool(annotations=CREATES)(usd_exclusive(vdb_stitch_volume_usd))
+    read(vdb_list_sequence)
 
 
 def vdb_inspect(

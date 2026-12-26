@@ -20,15 +20,17 @@ from bgeo_reader import (
     parse_inspect,
 )
 from blosc_io import BloscDecompressError, read_first_chunk
+from tool_policy import CREATES, READS, usd_exclusive
 
 _BGEO_FRAME_RE = re.compile(r"^(.*)\.(\d+)\.bgeo\.sc$", re.IGNORECASE)
 
 
 def register(mcp: MCPServer) -> None:
-    mcp.tool()(bgeo_read_header)
-    mcp.tool()(bgeo_list_sequence)
-    mcp.tool()(bgeo_stitch_usd_clips)
-    mcp.tool()(bgeo_inspect)
+    read = mcp.tool(annotations=READS)
+    read(bgeo_read_header)
+    read(bgeo_list_sequence)
+    mcp.tool(annotations=CREATES)(usd_exclusive(bgeo_stitch_usd_clips))
+    read(bgeo_inspect)
 
 
 def _header_to_dict(h: BgeoHeader, path: str) -> dict:

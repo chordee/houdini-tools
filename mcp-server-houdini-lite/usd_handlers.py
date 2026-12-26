@@ -9,6 +9,7 @@ from mcp.server import MCPServer
 from mcp.shared.exceptions import MCPError
 from pydantic import BeforeValidator, Field
 
+from tool_policy import CREATES, EDITS, READS, usd_exclusive
 from usd_clips import StitchClipsError, stitch_clips
 from usd_tools import (
     UsdOpenError,
@@ -41,23 +42,33 @@ OptionalStr = Annotated[str | None, BeforeValidator(lambda v: None if v == "" el
 
 
 def register(mcp: MCPServer) -> None:
-    mcp.tool()(usd_read_layer_metadata)
-    mcp.tool()(usd_read_hierarchy)
-    mcp.tool()(usd_read_hierarchy_composed)
-    mcp.tool()(usd_read_composition_arcs)
-    mcp.tool()(usd_read_cameras)
-    mcp.tool()(usd_read_prim_attributes)
-    mcp.tool()(usd_read_attribute_value)
-    mcp.tool()(usd_read_asset_paths)
-    mcp.tool()(usd_read_layer_dependencies)
-    mcp.tool()(usd_read_render_settings)
-    mcp.tool()(usd_write_layer_metadata)
-    mcp.tool()(usd_create_expressions_layer)
-    mcp.tool()(usd_replace_anchors)
-    mcp.tool()(usd_add_sublayers)
-    mcp.tool()(usd_insert_sublayers)
-    mcp.tool()(usd_remove_sublayers)
-    mcp.tool()(usd_stitch_clips)
+    for annotations, tools in (
+        (READS, (
+            usd_read_layer_metadata,
+            usd_read_hierarchy,
+            usd_read_hierarchy_composed,
+            usd_read_composition_arcs,
+            usd_read_cameras,
+            usd_read_prim_attributes,
+            usd_read_attribute_value,
+            usd_read_asset_paths,
+            usd_read_layer_dependencies,
+            usd_read_render_settings,
+        )),
+        (EDITS, (
+            usd_write_layer_metadata,
+            usd_replace_anchors,
+            usd_add_sublayers,
+            usd_insert_sublayers,
+            usd_remove_sublayers,
+        )),
+        (CREATES, (
+            usd_create_expressions_layer,
+            usd_stitch_clips,
+        )),
+    ):
+        for tool in tools:
+            mcp.tool(annotations=annotations)(usd_exclusive(tool))
 
 
 def usd_read_layer_metadata(
