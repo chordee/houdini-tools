@@ -10,7 +10,7 @@ from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
 CMD = [
-    "uv", "run",
+    "uv", "run", "--no-dev",
     "--directory", str(SERVER_DIR),
     "server.py",
 ]
