@@ -49,12 +49,15 @@ MCP tools for inspecting `.bgeo.sc` geometry caches and USD scene files, plus a 
 ## Behavioral Rules
 
 - **`usd_read_cameras`** — always compute and report the aperture ratio (`horizontal_aperture / vertical_aperture`) so the user sees the aspect (16:9 ≈ 1.778, 2.39:1, etc.) at a glance.
-- **`bgeo_inspect` → check `complete`.** It reads only the first Blosc chunk; on a large cache that chunk can end inside the header. Then `complete` is false, attributes with `size` / `storage` null came from `attribute_summary`, and `prim_types` / `prim_paths` may be partial. Say so instead of presenting the lists as the whole file.
+- **`bgeo_inspect` → check `complete`.** It is false for a cache with too many packed primitives to walk, a damaged one, or the classic V5 format; `incomplete_reason` says which. Attributes with `size` / `storage` null then came from `attribute_summary`, and `prim_types` / `prim_paths` may be partial. Say so instead of presenting the lists as the whole file.
 - **Hierarchy and camera reads are capped** (`limit`, default 1000 prims / 200 cameras). When `truncated` is true, report `total_prim_count` / `total_camera_count`. When the user needs the full hierarchy, raise `limit`. Use `max_depth` only when leaving out deeper prims is acceptable, and say so: `total_prim_count` counts only prims within `max_depth`, so a depth-filtered result can report `truncated: false` with deeper prims omitted. The camera read has no depth or subtree filter; pass a larger `limit` when the omitted cameras are needed.
 - **Write tools** intentionally return a concise summary only. For details (animated prims, attribute tables), follow up with the read tools.
 - **`usd_replace_anchors`** does pure string replacement on `assetPath`; `primPath`, `layerOffset`, and `customData` are preserved. Keys in the `replacements` map must match the stored strings character-for-character — call `usd_read_composition_arcs` first to capture them.
 - **Prims inside payloads** are not visible to `usd_read_prim_attributes` / `usd_read_attribute_value` unless `load_payloads: true` is passed.
 - **`bgeo_list_sequence` and `vdb_list_sequence` auto-group** by base name. A directory with several coexisting sequences returns each one separately in `sequences[]`; files whose frame number cannot be parsed go to `unmatched[]`.
+- **Animated attributes** — without `frame`, `usd_read_cameras`, `usd_read_attribute_value` and `usd_read_render_settings` report the first time sample of an attribute that has no static value, and say so in `frames_used` / `frame_used`. Mention the frame when quoting such a value.
+- **Instances** — a prim with `contents_listed_under` is an instance whose contents are listed under the prim named there. Cameras and assets inside instances are likewise reported once, under the first instance, not once per copy.
+- **`output_path` in another directory** rewrites relative asset paths so that they still name the same files; `rebased_paths` lists them. Sublayer strings you pass yourself are stored as given.
 - **`usd_write_layer_metadata`** only touches fields listed in `metadata`; dict-valued fields (`customLayerData` / `expressionVariables`) are **fully replaced**, not merged. To merge, read first then write the merged dict. A field value of `null` clears it back to unauthored.
 - **`expressionVariables`** value types are stricter than `customLayerData`: only `str`, `bool`, `int`, or a homogeneous list of those. No `float`, no nested dict, no mixed-type list.
 - **`usd_add_sublayers` / `usd_remove_sublayers`** match `subLayerPaths` strings **exactly** — call `usd_read_composition_arcs` first to capture them. Strength = list order: `prepend ["A","B","C"]` puts `A` strongest at the top, `append` puts the input list at the bottom (weakest). Re-adding an existing string is a no-op (`skipped`); removing a string that isn't there is a no-op (`not_found`). Neither raises for these cases.
@@ -75,7 +78,9 @@ MCP tools for inspecting `.bgeo.sc` geometry caches and USD scene files, plus a 
 
 1. Confirm the file path template with the user.
 2. Call `bgeo_stitch_usd_clips` with only `filepath_template` + `output_path`; primpath and frame range are auto-detected from `usdconfigpathprefix` / `usdconfigsampleframe` detail attributes.
-3. Note that the output USD references the `.bgeo.sc` files directly — Houdini (or a bgeo USD plugin) is required at load time.
+3. Check `missing_files`, `skipped_files`, `unsupported_geometry` and `unsupported_options`, and report whatever is in them: those frames, prims or settings are not in the result.
+4. If it fails over `usdconfigsampleframe`, the caches have no time samples for USD to read. They have to be written again with Sample Frame set to `$F` on a USD Configure SOP; no argument works around it.
+5. Note that the output USD references the `.bgeo.sc` files directly — Houdini (or a bgeo USD plugin) is required at load time.
 
 ### VDB sequence → USD Volume
 
@@ -92,5 +97,5 @@ MCP tools for inspecting `.bgeo.sc` geometry caches and USD scene files, plus a 
 
 ## Notes
 
-- bgeo readers expose only the first Blosc chunk; numeric attribute *values* are not present there (binary data lives in later chunks). String attributes and metadata are returned in full.
+- bgeo readers skip numeric attribute *values*. String attributes and metadata are returned in full.
 - When `array_size` or values seem missing from bgeo output, that's expected — use Houdini's CLI tools (via the `houdini-cli` skill) when you need full geometry.
