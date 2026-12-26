@@ -98,7 +98,7 @@ def usd_read_hierarchy_composed(
     max_depth: Annotated[int, Field(description="Maximum hierarchy depth to return (0 = unlimited)")] = 0,
     limit: Annotated[int, Field(ge=0, description="Maximum number of prims to return (default 1000). prim_count, total_prim_count and truncated report what was cut.")] = 1000,
 ) -> dict:
-    """Read the fully composed USD prim hierarchy, resolving all references and sublayers. Payloads are intentionally not loaded to keep memory usage low. Use this when you need to see the complete scene structure across multiple referenced files."""
+    """Read the fully composed USD prim hierarchy, resolving all references and sublayers. Payloads are intentionally not loaded to keep memory usage low. Use this when you need to see the complete scene structure across multiple referenced files. Instances of one asset share their contents, which are listed under the first; the others name it in contents_listed_under."""
     try:
         return read_composed_hierarchy(path, max_depth=max_depth, limit=limit)
     except (FileNotFoundError, UsdOpenError, ValueError) as e:
@@ -117,10 +117,10 @@ def usd_read_composition_arcs(
 
 def usd_read_cameras(
     path: Annotated[str, Field(min_length=1, description="Absolute path to a USD file (.usd, .usda, .usdc, .usdz)")],
-    frame: Annotated[float | None, Field(description="Time code (frame number) at which to evaluate time-sampled attributes. Omit to use the default (static) value.")] = None,
+    frame: Annotated[float | None, Field(description="Time code (frame number) at which to evaluate time-sampled attributes. Omit to use the default (static) value, or the first sample of an attribute that has nothing but time samples; frames_used names those.")] = None,
     limit: Annotated[int, Field(ge=0, description="Maximum number of cameras to return (default 200). camera_count, total_camera_count and truncated report what was cut.")] = 200,
 ) -> dict:
-    """Find all Camera prims in a USD scene and read their lens and projection attributes (focalLength, aperture, clippingRange, fStop, focusDistance, projection, shutter). The stage is fully composed — references and sublayers are resolved — but payloads are not loaded. Use this to inspect camera settings from any USD file."""
+    """Find all Camera prims in a USD scene and read their lens and projection attributes (focalLength, aperture, clippingRange, fStop, focusDistance, projection, shutter). The stage is fully composed — references and sublayers are resolved — but payloads are not loaded. A camera inside an instanced asset is listed once, under its first instance. Use this to inspect camera settings from any USD file."""
     try:
         return read_cameras(path, frame=frame, limit=limit)
     except (FileNotFoundError, UsdOpenError, ValueError) as e:
@@ -147,7 +147,7 @@ def usd_read_attribute_value(
     path: Annotated[str, Field(min_length=1, description="Absolute path to a USD file")],
     prim_path: Annotated[str, Field(min_length=1, description="USD scene path of the prim (e.g. /Geo/mesh)")],
     attribute_name: Annotated[str, Field(min_length=1, description="Name of the attribute to read (e.g. 'points', 'xformOp:translate')")],
-    frame: Annotated[float | None, Field(description="Time code at which to evaluate the attribute. Omit for default time.")] = None,
+    frame: Annotated[float | None, Field(description="Time code at which to evaluate the attribute. Omit for default time, or the first sample when the attribute has nothing but time samples; frame_used says which.")] = None,
     max_elements: Annotated[int, Field(ge=0, description="Maximum array elements to return (default 100)")] = 100,
     load_payloads: Annotated[bool, Field(description="Load USD payloads. Required if the target prim is defined inside a payload. Default: false.")] = False,
 ) -> dict:
@@ -165,7 +165,7 @@ def usd_read_asset_paths(
     limit: Annotated[int, Field(ge=0, description="Maximum number of records to return (default 500)")] = 500,
     load_payloads: Annotated[bool, Field(description="Load USD payloads. Required if the materials are defined inside a payload. Default: false.")] = False,
 ) -> dict:
-    """Find every file a USD scene points at — textures, light HDRIs, VDB caches — and report whether each one is actually on disk. The stage is fully composed, so a texture referenced from another layer resolves against that layer, not the root. Each record carries the authored asset_path, the absolute resolved_path, a resolved state ('ok', 'missing', 'udim', 'uri', 'expression') and a kind. Use this to audit a scene for broken texture paths instead of reading attributes prim by prim."""
+    """Find every file a USD scene points at — textures, light HDRIs, VDB caches — and report whether each one is actually on disk. The stage is fully composed, so a texture referenced from another layer resolves against that layer, not the root. Each record carries the authored asset_path, the absolute resolved_path, a resolved state ('ok', 'missing', 'udim', 'uri', 'expression') and a kind. Assets inside an instanced prim are listed once, under its first instance. Use this to audit a scene for broken texture paths instead of reading attributes prim by prim."""
     try:
         return read_asset_paths(path, prim_path=prim_path, kind=kind, limit=limit, load_payloads=load_payloads)
     except (FileNotFoundError, UsdOpenError, ValueError) as e:
@@ -187,7 +187,7 @@ def usd_read_render_settings(
     path: Annotated[str, Field(min_length=1, description="Absolute path to a USD file")],
     load_payloads: Annotated[bool, Field(description="Load USD payloads. Required if the render prims are defined inside a payload. Default: false.")] = False,
 ) -> dict:
-    """Find the RenderSettings and RenderProduct prims in a USD scene and report what a render driven by each would actually use: resolution, camera, product names and paths, AOVs (RenderVars), and any renderer-specific settings such as karma:global:* that the scene authored. Each attribute says where its value came from — 'authored' on the prim, 'inherited' from the RenderSettings that targets the product, or 'fallback' meaning the schema default rather than scene data. That distinction matters because raw USD does not resolve the inheritance: read directly, an unauthored product resolution is 2048x1080 regardless of its settings. This tool resolves it and reports 'inherited'; only 'fallback' means nothing in the scene set the value. Products are nested under the settings targeting them; products nothing targets appear in orphan_products. Payloads are not loaded by default, so render prims defined inside one are absent unless load_payloads is set."""
+    """Find the RenderSettings and RenderProduct prims in a USD scene and report what a render driven by each would actually use: resolution, camera, product names and paths, AOVs (RenderVars), and any renderer-specific settings such as karma:global:* that the scene authored. Each attribute says where its value came from — 'authored' on the prim, 'inherited' from the RenderSettings that targets the product, or 'fallback' meaning the schema default rather than scene data. That distinction matters because raw USD does not resolve the inheritance: read directly, an unauthored product resolution is 2048x1080 regardless of its settings. This tool resolves it and reports 'inherited'; only 'fallback' means nothing in the scene set the value. An animated attribute reports its first sample, with frame_used naming the frame. Products are nested under the settings targeting them; products nothing targets appear in orphan_products. Payloads are not loaded by default, so render prims defined inside one are absent unless load_payloads is set."""
     try:
         return read_render_settings(path, load_payloads=load_payloads)
     except (FileNotFoundError, UsdOpenError) as e:
@@ -197,9 +197,9 @@ def usd_read_render_settings(
 def usd_write_layer_metadata(
     path: Annotated[str, Field(min_length=1, description="Absolute path to an existing USD file to edit")],
     metadata: Annotated[dict, Field(description="Map of metadata field name to new value. Allowed fields: defaultPrim, startTimeCode, endTimeCode, framesPerSecond, timeCodesPerSecond, metersPerUnit, upAxis, customLayerData, expressionVariables. Value null clears the field.")],
-    output_path: Annotated[OptionalStr, Field(description="Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched.")] = None,
+    output_path: Annotated[OptionalStr, Field(description="Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched. Relative asset paths are rewritten to name the same files from there, and listed in rebased_paths.")] = None,
 ) -> dict:
-    """Update layer-level metadata on a USD layer. Only fields present in the 'metadata' argument are touched; unmentioned fields are left as-is. A field value of null clears the field back to its unauthored state. Dict-valued fields (customLayerData / expressionVariables) are fully replaced. By default the file is saved in-place; pass 'output_path' to export to a new file instead (source is not touched, and the extension determines format — so this can also convert .usda <-> .usdc). expressionVariables values are restricted to str / bool / int / homogeneous list of those."""
+    """Update layer-level metadata on a USD layer. Only fields present in the 'metadata' argument are touched; unmentioned fields are left as-is. A field value of null clears the field back to its unauthored state. Dict-valued fields (customLayerData / expressionVariables) are fully replaced. By default the file is saved in-place; pass 'output_path' to export to a new file instead (source is not touched, and the extension determines format — so this can also convert .usda <-> .usdc). expressionVariables values are restricted to str / bool / int / homogeneous list of those. Lists in customLayerData must hold only strings, only booleans or only numbers, and null is not allowed inside a dict."""
     try:
         return write_layer_metadata(path, metadata, output_path=output_path)
     except (FileNotFoundError, UsdOpenError) as e:
@@ -232,7 +232,7 @@ def usd_add_sublayers(
     path: Annotated[str, Field(min_length=1, description="Absolute path to an existing USD file to edit")],
     sublayers: Annotated[list[str], Field(min_length=1, description="Non-empty list of sublayer asset path strings to add. Stored as-is — pass the exact string you want to appear in subLayerPaths.")],
     position: Annotated[Literal["prepend", "append"], Field(description="'prepend' = insert at the top of subLayerPaths (strongest); 'append' = insert at the bottom (weakest).")],
-    output_path: Annotated[OptionalStr, Field(description="Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched.")] = None,
+    output_path: Annotated[OptionalStr, Field(description="Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched. Relative asset paths are rewritten to name the same files from there, and listed in rebased_paths.")] = None,
 ) -> dict:
     """Add one or more sublayer asset paths to a USD layer's subLayerPaths list. position='prepend' puts the new entries at the top (strongest), so for input ['A','B','C'] the final list is ['A','B','C', ...existing]. position='append' puts them at the bottom (weakest), so final = [...existing, 'A','B','C']. Entries whose string is already present are skipped (no-op) and reported in 'skipped'; anonymous identifiers (starting with 'anon:') are rejected. By default the file is saved in-place; pass 'output_path' to export to a new file instead (source is not touched, must not already exist; extension decides format)."""
     try:
@@ -245,7 +245,7 @@ def usd_insert_sublayers(
     path: Annotated[str, Field(min_length=1, description="Absolute path to an existing USD file to edit")],
     sublayers: Annotated[list[str], Field(min_length=1, description="Non-empty list of sublayer asset path strings to insert (stored as-is).")],
     index: Annotated[int, Field(ge=0, strict=True, description="0-based insertion index. Must be in [0, len(existing_subLayerPaths)] inclusive.")],
-    output_path: Annotated[OptionalStr, Field(description="Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched.")] = None,
+    output_path: Annotated[OptionalStr, Field(description="Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched. Relative asset paths are rewritten to name the same files from there, and listed in rebased_paths.")] = None,
 ) -> dict:
     """Insert one or more sublayer asset paths at an explicit position in a USD layer's subLayerPaths. 'index' is 0-based against the current list length: 0 = top (strongest, same as usd_add_sublayers prepend), len(existing) = bottom (weakest, same as append). Values outside [0, len] — including negatives — raise. Multiple entries inserted at index i preserve input order and land at i, i+1, i+2, ... Same dedup and anonymous-identifier rejection as usd_add_sublayers. By default saves in-place; pass 'output_path' to export to a new file instead."""
     try:
@@ -257,7 +257,7 @@ def usd_insert_sublayers(
 def usd_remove_sublayers(
     path: Annotated[str, Field(min_length=1, description="Absolute path to an existing USD file to edit")],
     sublayers: Annotated[list[str], Field(min_length=1, description="Non-empty list of sublayer asset path strings to remove (exact string match).")],
-    output_path: Annotated[OptionalStr, Field(description="Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched.")] = None,
+    output_path: Annotated[OptionalStr, Field(description="Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched. Relative asset paths are rewritten to name the same files from there, and listed in rebased_paths.")] = None,
 ) -> dict:
     """Remove one or more sublayer asset paths from a USD layer's subLayerPaths list. Matches the exact stored strings (same strings returned by usd_read_composition_arcs). Entries not found are silently skipped and reported in 'not_found' — no error is raised, so partial removals always succeed. By default the file is saved in-place; pass 'output_path' to export to a new file instead (source is not touched)."""
     try:

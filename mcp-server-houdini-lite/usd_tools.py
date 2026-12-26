@@ -31,9 +31,12 @@ import contextlib
 import os
 import re
 from collections import deque
+from collections.abc import Collection
 from pathlib import Path
 
-from pxr import Ar, Gf, Sdf, Tf, Usd, UsdGeom, UsdLux, UsdRender, UsdShade, UsdVol
+from pxr import Ar, Gf, Sdf, Tf, Usd, UsdLux, UsdRender, UsdShade, UsdUtils, UsdVol, Vt
+
+from usd_clips import rebase_asset_path
 
 # Collect all Gf quaternion types (Quath was added in later USD versions)
 _GF_QUAT_TYPES = tuple(
@@ -81,7 +84,7 @@ def _read_first_class(layer, suffix):
     attr_name = suffix[0].lower() + suffix[1:]
     value = getattr(layer, attr_name)
     if isinstance(value, dict):
-        return dict(value)
+        return _dictionary_to_json(value)
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return str(value)  # TfToken / Sdf.Path → str
@@ -167,6 +170,38 @@ def _validate_expression_variables(value):
             )
 
 
+def _to_dictionary_value(value, where: str):
+    """Convert a JSON value to one that USD can write inside a dictionary.
+
+    A Python list assigned into a dictionary turns into a type that no file
+    format can write: the save reports success and leaves a file that does not
+    open again. Lists therefore become typed arrays, and what has no USD
+    equivalent is refused before anything is written.
+    """
+    if isinstance(value, dict):
+        return {k: _to_dictionary_value(v, f"{where}[{k!r}]") for k, v in value.items()}
+    if value is None:
+        raise UsdOpenError(f"{where} is null, which a USD dictionary cannot hold; leave the key out")
+    items = value if isinstance(value, list) else [value]
+    if any(isinstance(v, int) and not -2**63 <= v < 2**63 for v in items):
+        raise UsdOpenError(f"{where} does not fit a 64-bit integer: {value}")
+    if not isinstance(value, list):
+        return value
+
+    kinds = {type(v) for v in value}
+    if kinds <= {str}:
+        return Vt.StringArray(value)
+    if kinds == {bool}:
+        return Vt.BoolArray(value)
+    if kinds == {int}:
+        return Vt.Int64Array(value)
+    if kinds <= {int, float}:
+        return Vt.DoubleArray(value)
+    raise UsdOpenError(
+        f"{where} must be a list of strings, of booleans or of numbers, got: {value}"
+    )
+
+
 def _write_first_class(layer, suffix, value):
     if value is None:
         getattr(layer, f"Clear{suffix}")()
@@ -178,6 +213,8 @@ def _write_first_class(layer, suffix, value):
             raise UsdOpenError(
                 f"customLayerData must be a dict, got {type(value).__name__}"
             )
+    if isinstance(value, dict):
+        value = _to_dictionary_value(value, suffix[0].lower() + suffix[1:])
     attr_name = suffix[0].lower() + suffix[1:]
     setattr(layer, attr_name, value)
 
@@ -227,24 +264,7 @@ def write_layer_metadata(
             f"allowed: {sorted(_LAYER_METADATA_SPEC.keys())}"
         )
 
-    _assert_exists(path)
-    source = _open_layer(path)
-
-    if output_path is not None and Path(output_path).exists():
-        raise UsdOpenError(
-            f"output_path already exists, refusing to overwrite: {output_path}"
-        )
-
-    # In-place mode mutates the cached source layer; export mode works on an
-    # anonymous copy so the layer cache for `path` is not polluted with edits
-    # that never reach disk for that path.
-    if output_path is None:
-        if not source.permissionToEdit:
-            raise UsdOpenError(f"layer is not editable in-place: {path}")
-        target = source
-    else:
-        target = Sdf.Layer.CreateAnonymous()
-        target.TransferContent(source)
+    source, target = _open_layer_for_write(path, output_path)
 
     applied = []
     for key, value in metadata.items():
@@ -259,12 +279,9 @@ def write_layer_metadata(
             **({} if value is None else {"new": value}),
         })
 
-    mode, out = _save_or_export(target, path, output_path)
-
     return {
         "path":        path,
-        "output_path": out,
-        "mode":        mode,
+        **_save_or_export(source, target, path, output_path),
         "applied":     applied,
     }
 
@@ -306,7 +323,7 @@ def create_expressions_layer(
         layer = Sdf.Layer.CreateNew(output_path)
         if layer is None:
             raise UsdOpenError(f"could not create USD layer: {output_path}")
-        layer.expressionVariables = expression_variables
+        layer.expressionVariables = _to_dictionary_value(expression_variables, "expressionVariables")
         layer.Save()
     except BaseException:
         # A cleanup failure must not replace the error worth reporting.
@@ -401,7 +418,10 @@ def read_composed_hierarchy(path: str, max_depth: int = 0, limit: int = 1000) ->
         prim_count       — number of prims returned
         total_prim_count — prims found within max_depth, before `limit`
         truncated        — whether `limit` cut the list short
-        prims            — list of {path, type, is_active, depth}
+        prims            — list of {path, type, is_active, depth}. Instances of
+                           one asset share their contents, which are listed
+                           under the first; the others name it in
+                           contents_listed_under
 
     Raises:
         FileNotFoundError  — file does not exist
@@ -412,7 +432,7 @@ def read_composed_hierarchy(path: str, max_depth: int = 0, limit: int = 1000) ->
     stage = _open_stage(path, load=Usd.Stage.LoadNone)
 
     prims = []
-    for prim in stage.TraverseAll():
+    for prim, listed_under in _iter_prims(stage.GetPseudoRoot(), Usd.PrimAllPrimsPredicate):
         prim_path = prim.GetPath()
         depth = prim_path.pathElementCount
         if max_depth > 0 and depth > max_depth:
@@ -422,9 +442,50 @@ def read_composed_hierarchy(path: str, max_depth: int = 0, limit: int = 1000) ->
             "type":      prim.GetTypeName(),
             "is_active": prim.IsActive(),
             "depth":     depth,
+            **({"contents_listed_under": listed_under} if listed_under else {}),
         })
 
     return _capped_prims(path, True, prims, limit)
+
+
+def _iter_prims(start, predicate):
+    """Yield (prim, listed_under) for start and its descendants, entering instances.
+    The pseudo-root is not a prim anybody authored and is left out.
+
+    A plain traversal stops at an instance, so whatever an instanced asset
+    holds is invisible to it. The contents are the same for every instance of
+    a prototype and a scene can have thousands, so they are visited once, under
+    the first instance; for the others listed_under is that instance's path.
+    """
+    first_instance: dict = {}
+    prims = iter(Usd.PrimRange(start, Usd.TraverseInstanceProxies(predicate)))
+    for prim in prims:
+        if prim.IsPseudoRoot():
+            continue
+        listed_under = None
+        if prim.IsInstance():
+            path = str(prim.GetPath())
+            first = first_instance.setdefault(prim.GetPrototype().GetPath(), path)
+            if first != path:
+                listed_under = first
+                prims.PruneChildren()
+        yield prim, listed_under
+
+
+def _get_value(attr, time: Usd.TimeCode):
+    """Read an attribute, returning (value, frame).
+
+    An attribute with nothing but time samples reads back its schema fallback
+    at the default time: a 50 mm focal length nobody authored. The first sample
+    is used instead, and frame says which one; it is None whenever the value was
+    read at the time asked for.
+    """
+    if time.IsDefault() and attr.GetResolveInfo(time).GetSource() != Usd.ResolveInfoSourceDefault:
+        # Listing every sample would open every clip of a Value Clips stage.
+        earliest = attr.GetBracketingTimeSamples(Usd.TimeCode.EarliestTime().GetValue())
+        if earliest:
+            return attr.Get(earliest[0]), earliest[0]
+    return attr.Get(time), None
 
 
 # A resolver scheme, e.g. "omniverse://…" or "asset:library/model.usda". USD
@@ -569,47 +630,72 @@ def replace_anchors(path: str, replacements: dict[str, str]) -> dict:
         FileNotFoundError — file does not exist
         UsdOpenError      — file could not be opened as a USD layer
     """
-    _assert_exists(path)
-    layer = _open_layer(path)
+    _, layer = _open_layer_for_write(path, None)
 
     replaced: list[dict] = []
 
+    # Replaced as a whole: one entry at a time, swapping two sublayers passes
+    # through a state that lists one of them twice, which USD rejects.
+    old_sublayers = list(layer.subLayerPaths)
+    new_sublayers = [replacements.get(p, p) for p in old_sublayers]
+    if len(set(new_sublayers)) < len(new_sublayers):
+        raise UsdOpenError(
+            f"these replacements would list a sublayer twice: {new_sublayers}"
+        )
+
     with Sdf.ChangeBlock():
-        for i, p in enumerate(list(layer.subLayerPaths)):
-            if p in replacements:
-                # Assigning a new path resets that entry's time offset, so it
-                # is carried across explicitly.
-                offset = layer.subLayerOffsets[i]
-                layer.subLayerPaths[i] = replacements[p]
-                layer.subLayerOffsets[i] = offset
-                replaced.append({"type": "sublayer", "old": p, "new": replacements[p]})
+        if new_sublayers != old_sublayers:
+            _set_sublayers(layer, new_sublayers, list(layer.subLayerOffsets))
+        for old, new in zip(old_sublayers, new_sublayers):
+            if old in replacements:
+                replaced.append({"type": "sublayer", "old": old, "new": new})
 
         for sdf_path, spec in _arc_prim_specs(layer):
             prim_str = str(sdf_path)
-            for ref in spec.referenceList.GetAppliedItems():
-                if ref.assetPath in replacements:
-                    new_ref = Sdf.Reference(
-                        assetPath=replacements[ref.assetPath],
-                        primPath=ref.primPath,
-                        layerOffset=ref.layerOffset,
-                        customData=ref.customData,
-                    )
-                    spec.referenceList.ReplaceItemEdits(ref, new_ref)
-                    replaced.append({"type": "reference", "prim_path": prim_str,
-                                     "old": ref.assetPath, "new": replacements[ref.assetPath]})
-            for pay in spec.payloadList.GetAppliedItems():
-                if pay.assetPath in replacements:
-                    new_pay = Sdf.Payload(
-                        assetPath=replacements[pay.assetPath],
-                        primPath=pay.primPath,
-                        layerOffset=pay.layerOffset,
-                    )
-                    spec.payloadList.ReplaceItemEdits(pay, new_pay)
-                    replaced.append({"type": "payload", "prim_path": prim_str,
-                                     "old": pay.assetPath, "new": replacements[pay.assetPath]})
+            for ref in _replace_arc_paths(spec.referenceList, replacements, lambda ref, new: Sdf.Reference(
+                assetPath=new,
+                primPath=ref.primPath,
+                layerOffset=ref.layerOffset,
+                customData=ref.customData,
+            )):
+                replaced.append({"type": "reference", "prim_path": prim_str,
+                                 "old": ref.assetPath, "new": replacements[ref.assetPath]})
+            for pay in _replace_arc_paths(spec.payloadList, replacements, lambda pay, new: Sdf.Payload(
+                assetPath=new,
+                primPath=pay.primPath,
+                layerOffset=pay.layerOffset,
+            )):
+                replaced.append({"type": "payload", "prim_path": prim_str,
+                                 "old": pay.assetPath, "new": replacements[pay.assetPath]})
 
-    layer.Save()
+    _save_or_export(layer, layer, path, None)
     return {"path": path, "replaced": replaced, "total_replaced": len(replaced)}
+
+
+def _replace_arc_paths(list_editor, replacements: dict[str, str], rebuild) -> list:
+    """Replace the asset paths of a prim's references or payloads in one pass,
+    so that two of them can be swapped. Returns the items replaced."""
+    matching = [item for item in list_editor.GetAppliedItems() if item.assetPath in replacements]
+    if matching:
+        list_editor.ModifyItemEdits(
+            lambda item: rebuild(item, replacements[item.assetPath]) if item in matching else item
+        )
+    return matching
+
+
+_CAMERA_ATTRIBUTES = {
+    "projection":                 "projection",
+    "focal_length":               "focalLength",
+    "horizontal_aperture":        "horizontalAperture",
+    "vertical_aperture":          "verticalAperture",
+    "horizontal_aperture_offset": "horizontalApertureOffset",
+    "vertical_aperture_offset":   "verticalApertureOffset",
+    "clipping_range":             "clippingRange",
+    "f_stop":                     "fStop",
+    "focus_distance":             "focusDistance",
+    "shutter_open":               "shutter:open",
+    "shutter_close":              "shutter:close",
+}
 
 
 def read_cameras(path: str, frame: float | None = None, limit: int = 200) -> dict:
@@ -622,8 +708,9 @@ def read_cameras(path: str, frame: float | None = None, limit: int = 200) -> dic
 
     Args:
         path   — absolute path to a USD file
-        frame  — time code to evaluate (e.g. 1001.0). If None, uses
-                 Usd.TimeCode.Default() which returns the static/default value.
+        frame  — time code to evaluate (e.g. 1001.0). If None, each attribute
+                 reads its default value, or its first time sample when it has
+                 nothing else; frames_used names those.
         limit  — cap on returned cameras; total_camera_count reports the true total
 
     Returns a dict with keys:
@@ -648,6 +735,10 @@ def read_cameras(path: str, frame: float | None = None, limit: int = 200) -> dic
         focus_distance             — float | null
         shutter_open               — float | null
         shutter_close              — float | null
+        frames_used                — {field: frame} for the fields read at their
+                                     first time sample because no frame was given
+
+    A camera inside an instanced asset is listed once, under the first instance.
 
     Raises:
         FileNotFoundError  — file does not exist
@@ -661,35 +752,25 @@ def read_cameras(path: str, frame: float | None = None, limit: int = 200) -> dic
     cameras: list[dict] = []
     total = 0
 
-    for prim in stage.TraverseAll():
+    for prim, _ in _iter_prims(stage.GetPseudoRoot(), Usd.PrimAllPrimsPredicate):
         if prim.GetTypeName() != "Camera":
             continue
         total += 1
         if len(cameras) >= limit:
             continue
 
-        cam = UsdGeom.Camera(prim)
-
-        def _get(attr_fn):
-            try:
-                return attr_fn().Get(time)
-            except Exception:
-                return None
+        fields, frames_used = {}, {}
+        for key, name in _CAMERA_ATTRIBUTES.items():
+            value, sample = _get_value(prim.GetAttribute(name), time)
+            fields[key] = _value_to_json(value)
+            if sample is not None:
+                frames_used[key] = sample
 
         cameras.append({
-            "prim_path":                  str(prim.GetPath()),
-            "is_active":                  prim.IsActive(),
-            "projection":                 _get(cam.GetProjectionAttr),
-            "focal_length":               _get(cam.GetFocalLengthAttr),
-            "horizontal_aperture":        _get(cam.GetHorizontalApertureAttr),
-            "vertical_aperture":          _get(cam.GetVerticalApertureAttr),
-            "horizontal_aperture_offset": _get(cam.GetHorizontalApertureOffsetAttr),
-            "vertical_aperture_offset":   _get(cam.GetVerticalApertureOffsetAttr),
-            "clipping_range":             _gf_to_json(_get(cam.GetClippingRangeAttr)),
-            "f_stop":                     _get(cam.GetFStopAttr),
-            "focus_distance":             _get(cam.GetFocusDistanceAttr),
-            "shutter_open":               _get(cam.GetShutterOpenAttr),
-            "shutter_close":              _get(cam.GetShutterCloseAttr),
+            "prim_path":   str(prim.GetPath()),
+            "is_active":   prim.IsActive(),
+            **fields,
+            "frames_used": frames_used,
         })
 
     return {
@@ -731,8 +812,15 @@ def _render_base_attribute_names() -> tuple[str, ...]:
                          & set(product.GetPropertyNames())) - {"camera"}))
 
 
-def _serialize_render_value(value):
-    return _value_to_json(value, max_elements=RENDER_MAX_ARRAY_ELEMENTS)
+def _render_record(attr, source: str) -> dict:
+    value, sample = _get_value(attr, Usd.TimeCode.Default())
+    record = {
+        "value":  _value_to_json(value, max_elements=RENDER_MAX_ARRAY_ELEMENTS),
+        "source": source,
+    }
+    if sample is not None:
+        record["frame_used"] = sample
+    return record
 
 
 def _attribute_record(prim, name: str, inherit_from=None) -> dict | None:
@@ -746,14 +834,14 @@ def _attribute_record(prim, name: str, inherit_from=None) -> dict | None:
     """
     attr = prim.GetAttribute(name)
     if attr and attr.HasAuthoredValue():
-        return {"value": _serialize_render_value(attr.Get()), "source": "authored"}
+        return _render_record(attr, "authored")
     if inherit_from is not None:
         parent = inherit_from.GetAttribute(name)
         if parent and parent.HasAuthoredValue():
-            return {"value": _serialize_render_value(parent.Get()), "source": "inherited"}
+            return _render_record(parent, "inherited")
     if not attr:
         return None
-    return {"value": _serialize_render_value(attr.Get()), "source": "fallback"}
+    return _render_record(attr, "fallback")
 
 
 def _render_attributes(prim, base_names: tuple[str, ...], inherit_from=None) -> dict:
@@ -775,7 +863,7 @@ def _render_attributes(prim, base_names: tuple[str, ...], inherit_from=None) -> 
         name = attr.GetName()
         if name in attributes or not attr.HasAuthoredValue():
             continue
-        attributes[name] = {"value": _serialize_render_value(attr.Get()), "source": "authored"}
+        attributes[name] = _render_record(attr, "authored")
     return attributes
 
 
@@ -792,7 +880,7 @@ def _relationship_target(prim, name: str) -> str | None:
 def _read_render_var(prim) -> dict:
     def _get(name):
         attr = prim.GetAttribute(name)
-        return _value_to_json(attr.Get()) if attr else None
+        return _value_to_json(_get_value(attr, Usd.TimeCode.Default())[0]) if attr else None
 
     return {
         "prim_path":   str(prim.GetPath()),
@@ -821,12 +909,14 @@ def _read_render_product(stage, prim, base_names, inherit_from=None) -> dict:
             # the mistake instead of reporting it.
             missing_vars.append(str(target))
 
-    product_name = prim.GetAttribute("productName")
-    product_type = prim.GetAttribute("productType")
+    def _get(name):
+        attr = prim.GetAttribute(name)
+        return _value_to_json(_get_value(attr, Usd.TimeCode.Default())[0]) if attr else None
+
     return {
         "prim_path":            str(prim.GetPath()),
-        "product_name":         _value_to_json(product_name.Get()) if product_name else None,
-        "product_type":         _value_to_json(product_type.Get()) if product_type else None,
+        "product_name":         _get("productName"),
+        "product_type":         _get("productType"),
         "camera":               camera,
         "camera_source":        camera_source,
         "attributes":           _render_attributes(prim, base_names, inherit_from),
@@ -889,6 +979,9 @@ def read_render_settings(path: str, load_payloads: bool = False) -> dict:
         inherited — set on the RenderSettings that targets this product
         fallback  — neither; this is the schema default, not scene data
 
+    A record whose attribute has nothing but time samples carries frame_used,
+    the first sample, which is where its value was read.
+
     Raises:
         FileNotFoundError  — file does not exist
         UsdOpenError       — stage could not be opened
@@ -900,7 +993,7 @@ def read_render_settings(path: str, load_payloads: bool = False) -> dict:
 
     settings_prims = []
     product_prims = {}
-    for prim in stage.TraverseAll():
+    for prim, _ in _iter_prims(stage.GetPseudoRoot(), Usd.PrimAllPrimsPredicate):
         # IsA rather than an exact type-name match, so a schema derived from
         # these — a renderer shipping its own settings type — is still found.
         if prim.IsA(UsdRender.Settings):
@@ -1079,6 +1172,8 @@ def read_asset_paths(
         resolved      — "ok" | "missing" | "udim" | "uri" | "expression"
         kind          — "texture" | "light" | "volume" | "other"
 
+    Assets inside an instanced prim are listed once, under the first instance.
+
     Raises:
         FileNotFoundError  — file does not exist
         UsdOpenError       — stage could not be opened
@@ -1104,7 +1199,7 @@ def read_asset_paths(
         raise ValueError(f"prim not found: {prim_path}")
 
     assets = []
-    for prim in Usd.PrimRange(start):
+    for prim, _ in _iter_prims(start, Usd.PrimDefaultPredicate):
         for attr in prim.GetAttributes():
             if attr.GetTypeName() not in _ASSET_TYPES:
                 continue
@@ -1376,13 +1471,8 @@ def read_attribute_value(
         raise UsdOpenError(f"attribute not found: {attribute_name} on {prim_path}")
 
     time = Usd.TimeCode(frame) if frame is not None else Usd.TimeCode.Default()
-    raw = attr.Get(time)
-    frame_used = frame
-    if raw is None and frame is None:
-        samples = attr.GetTimeSamples()
-        if samples:
-            frame_used = float(samples[0])
-            raw = attr.Get(Usd.TimeCode(samples[0]))
+    raw, sample = _get_value(attr, time)
+    frame_used = frame if sample is None else sample
     type_name = str(attr.GetTypeName())
 
     serialized = _value_to_json(raw, max_elements=max_elements)
@@ -1413,15 +1503,13 @@ def read_attribute_value(
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _gf_to_json(value):
-    """Convert a Gf type (e.g. GfVec2f for clippingRange) to a JSON list."""
-    if value is None:
-        return None
-    try:
-        # Gf.Vec* types support len() and __getitem__ but not __iter__
-        return [value[i] for i in range(len(value))]
-    except TypeError:
-        return value
+def _dictionary_to_json(value):
+    """A USD dictionary as plain JSON, so that it can be merged and written back."""
+    if isinstance(value, dict):
+        return {k: _dictionary_to_json(v) for k, v in value.items()}
+    if type(value).__module__ == "pxr.Vt" and hasattr(value, "__len__"):
+        return [_value_to_json(v) for v in value]
+    return _value_to_json(value)
 
 
 def _value_to_json(value, max_elements=None):
@@ -1537,8 +1625,8 @@ def _open_layer_for_write(path: str, output_path: str | None):
         )
 
     if output_path is None:
-        if not source.permissionToEdit:
-            raise UsdOpenError(f"layer is not editable in-place: {path}")
+        if not source.permissionToEdit or not os.access(path, os.W_OK):
+            raise UsdOpenError(f"layer is read-only and cannot be edited in place: {path}")
         return source, source
 
     target = Sdf.Layer.CreateAnonymous()
@@ -1546,10 +1634,55 @@ def _open_layer_for_write(path: str, output_path: str | None):
     return source, target
 
 
-def _save_or_export(target, path: str, output_path: str | None) -> tuple[str, str]:
+def _set_sublayers(layer, paths: list[str], offsets: list) -> None:
+    """Assign the sublayer list, keeping each entry's time offset, which USD
+    otherwise ties to the path rather than to the position."""
+    layer.subLayerPaths = paths
+    for i, offset in enumerate(offsets):
+        layer.subLayerOffsets[i] = offset
+
+
+def _rebase_layer(target, source, output_path: str, keep: Collection[str]) -> dict[str, str]:
+    """Make target's relative asset paths name, from output_path, the files they
+    name from source. Returns {old: new} for the paths that changed.
+
+    Sublayers in `keep` are the caller's own strings and stay as given.
+    """
+    dst_dir = os.path.dirname(os.path.abspath(output_path))
+    if os.path.normcase(dst_dir) == os.path.normcase(os.path.dirname(os.path.abspath(source.realPath))):
+        return {}
+    changed: dict[str, str] = {}
+
+    def rebase(path: str) -> str:
+        new = rebase_asset_path(path, source.realPath, dst_dir)
+        if new != path:
+            changed[path] = new
+        return new
+
+    sublayers, offsets = list(target.subLayerPaths), list(target.subLayerOffsets)
+    target.subLayerPaths = []
+    UsdUtils.ModifyAssetPaths(target, rebase, keepEmptyPathsInArrays=True)
+    _set_sublayers(target, [p if p in keep else rebase(p) for p in sublayers], offsets)
+    return changed
+
+
+# A layer that stitches Value Clips names one file per frame.
+MAX_REPORTED_REBASED_PATHS = 50
+
+
+def _save_or_export(source, target, path: str, output_path: str | None, keep: Collection[str] = ()) -> dict:
+    """Write target, returning the output_path and mode fields of the response."""
     if output_path is None:
-        target.Save()
-        return "in_place", path
+        try:
+            target.Save()
+        except Tf.ErrorException as e:
+            # The layer stays in USD's cache; unsaved edits must not show up in
+            # later reads of the file.
+            target.Reload(force=True)
+            raise UsdOpenError(f"could not save layer: {path}") from e
+        return {"output_path": path, "mode": "in_place"}
+
+    rebased = _rebase_layer(target, source, output_path, keep)
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     # The callers' early existence check only saves wasted work. Two calls can
@@ -1567,7 +1700,12 @@ def _save_or_export(target, path: str, output_path: str | None) -> tuple[str, st
         with contextlib.suppress(OSError):
             out.unlink(missing_ok=True)
         raise
-    return "export", output_path
+    return {
+        "output_path":        output_path,
+        "mode":               "export",
+        "rebased_path_count": len(rebased),
+        "rebased_paths":      dict(list(rebased.items())[:MAX_REPORTED_REBASED_PATHS]),
+    }
 
 
 def add_sublayers(
@@ -1609,7 +1747,7 @@ def add_sublayers(
                 f"refusing to add anonymous layer identifier: {s!r}"
             )
 
-    _, target = _open_layer_for_write(path, output_path)
+    source, target = _open_layer_for_write(path, output_path)
 
     existing = list(target.subLayerPaths)
     added: list[str] = []
@@ -1631,12 +1769,11 @@ def add_sublayers(
                 for s in added:
                     target.subLayerPaths.append(s)
 
-    mode, out = _save_or_export(target, path, output_path)
+    written = _save_or_export(source, target, path, output_path, keep=set(added))
 
     return {
         "path":            path,
-        "output_path":     out,
-        "mode":            mode,
+        **written,
         "position":        position,
         "added":           added,
         "skipped":         skipped,
@@ -1687,7 +1824,7 @@ def insert_sublayers(
                 f"refusing to add anonymous layer identifier: {s!r}"
             )
 
-    _, target = _open_layer_for_write(path, output_path)
+    source, target = _open_layer_for_write(path, output_path)
 
     existing_len = len(target.subLayerPaths)
     if index < 0 or index > existing_len:
@@ -1710,12 +1847,11 @@ def insert_sublayers(
             for j, s in enumerate(added):
                 target.subLayerPaths.insert(index + j, s)
 
-    mode, out = _save_or_export(target, path, output_path)
+    written = _save_or_export(source, target, path, output_path, keep=set(added))
 
     return {
         "path":            path,
-        "output_path":     out,
-        "mode":            mode,
+        **written,
         "index":           index,
         "added":           added,
         "skipped":         skipped,
@@ -1744,7 +1880,7 @@ def remove_sublayers(
     """
     to_remove = _validate_sublayers_arg(sublayers)
 
-    _, target = _open_layer_for_write(path, output_path)
+    source, target = _open_layer_for_write(path, output_path)
 
     existing = list(target.subLayerPaths)
     removed: list[str] = []
@@ -1766,12 +1902,11 @@ def remove_sublayers(
                 while s in target.subLayerPaths:
                     target.subLayerPaths.remove(s)
 
-    mode, out = _save_or_export(target, path, output_path)
+    written = _save_or_export(source, target, path, output_path)
 
     return {
         "path":            path,
-        "output_path":     out,
-        "mode":            mode,
+        **written,
         "removed":         removed,
         "not_found":       not_found,
         "final_sublayers": list(target.subLayerPaths),

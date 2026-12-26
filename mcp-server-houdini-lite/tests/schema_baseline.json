@@ -145,7 +145,7 @@
     }
   },
   "usd_write_layer_metadata": {
-    "description": "Update layer-level metadata on a USD layer. Only fields present in the 'metadata' argument are touched; unmentioned fields are left as-is. A field value of null clears the field back to its unauthored state. Dict-valued fields (customLayerData / expressionVariables) are fully replaced. By default the file is saved in-place; pass 'output_path' to export to a new file instead (source is not touched, and the extension determines format — so this can also convert .usda <-> .usdc). expressionVariables values are restricted to str / bool / int / homogeneous list of those.",
+    "description": "Update layer-level metadata on a USD layer. Only fields present in the 'metadata' argument are touched; unmentioned fields are left as-is. A field value of null clears the field back to its unauthored state. Dict-valued fields (customLayerData / expressionVariables) are fully replaced. By default the file is saved in-place; pass 'output_path' to export to a new file instead (source is not touched, and the extension determines format — so this can also convert .usda <-> .usdc). expressionVariables values are restricted to str / bool / int / homogeneous list of those. Lists in customLayerData must hold only strings, only booleans or only numbers, and null is not allowed inside a dict.",
     "input_schema": {
       "type": "object",
       "required": [
@@ -163,7 +163,7 @@
         },
         "output_path": {
           "type": "string",
-          "description": "Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched."
+          "description": "Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched. Relative asset paths are rewritten to name the same files from there, and listed in rebased_paths."
         }
       }
     }
@@ -215,7 +215,7 @@
     }
   },
   "usd_read_hierarchy_composed": {
-    "description": "Read the fully composed USD prim hierarchy, resolving all references and sublayers. Payloads are intentionally not loaded to keep memory usage low. Use this when you need to see the complete scene structure across multiple referenced files.",
+    "description": "Read the fully composed USD prim hierarchy, resolving all references and sublayers. Payloads are intentionally not loaded to keep memory usage low. Use this when you need to see the complete scene structure across multiple referenced files. Instances of one asset share their contents, which are listed under the first; the others name it in contents_listed_under.",
     "input_schema": {
       "type": "object",
       "required": [
@@ -310,7 +310,7 @@
         },
         "output_path": {
           "type": "string",
-          "description": "Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched."
+          "description": "Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched. Relative asset paths are rewritten to name the same files from there, and listed in rebased_paths."
         }
       }
     }
@@ -344,7 +344,7 @@
         },
         "output_path": {
           "type": "string",
-          "description": "Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched."
+          "description": "Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched. Relative asset paths are rewritten to name the same files from there, and listed in rebased_paths."
         }
       }
     }
@@ -372,7 +372,7 @@
         },
         "output_path": {
           "type": "string",
-          "description": "Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched."
+          "description": "Optional. If given, export the modified layer to this path (must not already exist) instead of saving in-place. The source file is not touched. Relative asset paths are rewritten to name the same files from there, and listed in rebased_paths."
         }
       }
     }
@@ -535,7 +535,7 @@
         },
         "frame": {
           "type": "number",
-          "description": "Time code at which to evaluate the attribute. Omit for default time."
+          "description": "Time code at which to evaluate the attribute. Omit for default time, or the first sample when the attribute has nothing but time samples; frame_used says which."
         },
         "max_elements": {
           "type": "integer",
@@ -551,7 +551,7 @@
     }
   },
   "usd_read_cameras": {
-    "description": "Find all Camera prims in a USD scene and read their lens and projection attributes (focalLength, aperture, clippingRange, fStop, focusDistance, projection, shutter). The stage is fully composed — references and sublayers are resolved — but payloads are not loaded. Use this to inspect camera settings from any USD file.",
+    "description": "Find all Camera prims in a USD scene and read their lens and projection attributes (focalLength, aperture, clippingRange, fStop, focusDistance, projection, shutter). The stage is fully composed — references and sublayers are resolved — but payloads are not loaded. A camera inside an instanced asset is listed once, under its first instance. Use this to inspect camera settings from any USD file.",
     "input_schema": {
       "type": "object",
       "required": [
@@ -564,7 +564,7 @@
         },
         "frame": {
           "type": "number",
-          "description": "Time code (frame number) at which to evaluate time-sampled attributes. Omit to use the default (static) value."
+          "description": "Time code (frame number) at which to evaluate time-sampled attributes. Omit to use the default (static) value, or the first sample of an attribute that has nothing but time samples; frames_used names those."
         },
         "limit": {
           "type": "integer",
