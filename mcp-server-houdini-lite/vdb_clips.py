@@ -63,7 +63,7 @@ def stitch_vdb_volume_usd(
     # Paths are written as given; existence and the probe are checked where
     # USD will resolve them from the output layer.
     file_frames = list(range(start, end + 1))
-    check_frame_template(filepath_template, len(file_frames), VdbStitchError)
+    check_frame_template(filepath_template, file_frames, VdbStitchError)
     file_paths  = [resolve_filepath(filepath_template, f) for f in file_frames]
     missing = [
         {"frame": f, "path": anchor_to_output(p, output_path)}

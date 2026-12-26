@@ -4,7 +4,7 @@ import os
 import stat
 
 import pytest
-from pxr import Sdf, Usd, UsdGeom
+from pxr import Sdf, Usd, UsdGeom, UsdShade
 
 import usd_clips
 import vdb_clips
@@ -86,6 +86,24 @@ def test_values_usd_cannot_store_are_refused_before_writing(tmp_path, value):
         write_layer_metadata(str(path), {"startTimeCode": 5, "customLayerData": value})
 
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("exact", [[2**53, 0.5], [-(2**60), 0.5], [1, 2.5], [float("nan"), 1]])
+def test_mixed_numbers_are_stored_when_a_double_holds_them(tmp_path, exact):
+    path = _write(tmp_path / "a.usda", "")
+
+    write_layer_metadata(path, {"customLayerData": {"a": exact}})
+
+    assert str(list(_from_disk(path).customLayerData["a"])) == str([float(v) for v in exact])
+
+
+def test_mixed_numbers_that_a_double_would_change_are_refused(tmp_path):
+    path = _write(tmp_path / "a.usda", "")
+
+    with pytest.raises(UsdOpenError, match="9007199254740993"):
+        write_layer_metadata(path, {"customLayerData": {"a": [9007199254740993, 0.5]}})
+
+    assert not _from_disk(path).customLayerData
 
 
 def test_refused_field_undoes_the_ones_before_it(tmp_path):
@@ -248,6 +266,33 @@ def test_cameras_and_textures_inside_instances_are_found(instanced_scene):
     ]
 
 
+@pytest.mark.parametrize("target", ["/A", "/B"])
+def test_render_product_is_found_through_any_instance(tmp_path, target):
+    _write(tmp_path / "p.usda", """(
+    defaultPrim = "P"
+)
+def Scope "P" {
+    def RenderProduct "Product" {
+    }
+    def RenderProduct "Unused" {
+    }
+}
+""")
+    arc = "(\n    instanceable = true\n    references = @./p.usda@\n) {}\n"
+    scene = _write(tmp_path / "s.usda", f"""def "A" {arc}def "B" {arc}
+def RenderSettings "S" {{
+    rel products = [<{target}/Product>, </A>, </nowhere>]
+}}
+""")
+
+    result = read_render_settings(scene)
+
+    (settings,) = result["render_settings"]
+    assert [p["prim_path"] for p in settings["products"]] == [f"{target}/Product"]
+    assert settings["missing_product_targets"] == ["/A", "/nowhere"]
+    assert [p["prim_path"] for p in result["orphan_products"]] == ["/A/Unused"]
+
+
 # --- Exporting to another directory -----------------------------------------
 
 @pytest.fixture
@@ -361,6 +406,29 @@ def test_paths_with_file_format_arguments_are_rebased(tmp_path):
     ]
 
 
+def test_bare_udim_paths_are_rebased_when_a_tile_is_beside_the_layer(tmp_path):
+    (tmp_path / "src" / "maps").mkdir(parents=True)
+    (tmp_path / "src" / "tex.1001.png").touch()
+    (tmp_path / "src" / "maps" / "b.1012.png").touch()
+    source = _write(tmp_path / "src" / "a.usda", """def "P" {
+    asset found = @tex.<UDIM>.png@
+    asset deeper = @maps/b.<UDIM>.png@
+    asset elsewhere = @not_here.<UDIM>.png@
+}
+""")
+    out = tmp_path / "dst" / "a.usda"
+
+    write_layer_metadata(source, {"startTimeCode": 1}, output_path=str(out))
+
+    layer = Sdf.Layer.FindOrOpen(str(out))
+    values = {a.name: a.default.path for a in layer.GetPrimAtPath("/P").attributes}
+    assert values == {
+        "found": "../src/tex.<UDIM>.png", "deeper": "../src/maps/b.<UDIM>.png",
+        "elsewhere": "not_here.<UDIM>.png",
+    }
+    assert [tile for _, tile in UsdShade.UdimUtils.ResolveUdimTilePaths(values["found"], layer)] == ["1001"]
+
+
 def test_export_that_would_repeat_a_sublayer_is_refused(tmp_path):
     _write(tmp_path / "src" / "sub.usda", "")
     _write(tmp_path / "dst" / "b.usda", "")
@@ -457,6 +525,20 @@ def test_template_naming_one_file_for_every_frame_is_refused(tmp_path):
         stitch_vdb_volume_usd(str(tmp_path / "cache.0001.vdb"), out, (1, 5), "v", "/w")
     with pytest.raises(BgeoClipsError, match="frame"):
         stitch_bgeo_clips(str(tmp_path / "cache.0001.bgeo.sc"), out, frame_range=(1, 5))
+
+    assert not os.path.exists(out)
+
+
+def test_template_that_rounds_frames_together_is_refused(tmp_path):
+    out = str(tmp_path / "out.usda")
+    template = str(tmp_path / "cache.{frame:.0e}")
+
+    with pytest.raises(StitchClipsError, match="frames 1001 and 1002"):
+        stitch_clips(template + ".usda", "/Geo", out, (1001, 1002))
+    with pytest.raises(VdbStitchError, match="frames 1001 and 1002"):
+        stitch_vdb_volume_usd(template + ".vdb", out, (1001, 1002), "v", "/w")
+    with pytest.raises(BgeoClipsError, match="frames 1001 and 1002"):
+        stitch_bgeo_clips(template + ".bgeo.sc", out, frame_range=(1001, 1002))
 
     assert not os.path.exists(out)
 

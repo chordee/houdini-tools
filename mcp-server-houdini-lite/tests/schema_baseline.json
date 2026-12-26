@@ -35,7 +35,7 @@
     }
   },
   "bgeo_stitch_usd_clips": {
-    "description": "Stitch per-frame .bgeo.sc cache files into a USD Value Clips stage. Reads usdconfigpathprefix and usdconfigsampleframe detail attributes from the .bgeo.sc files to auto-configure primpath and frame mapping. The output USD file references the original .bgeo.sc files as clip assets — a Houdini environment (or bgeo USD plugin) is required to load the geometry. Every cache needs a usdconfigsampleframe string detail attribute (USD Configure SOP, Sample Frame), because Houdini gives a cache without one no time samples. Generated topology covers polygon meshes and points without primitives. Tell the user about anything listed in missing_files, skipped_files, unsupported_geometry or unsupported_options.",
+    "description": "Stitch per-frame .bgeo.sc cache files into a USD Value Clips stage. Reads usdconfigpathprefix and usdconfigsampleframe detail attributes from the .bgeo.sc files to auto-configure primpath and frame mapping. The output USD file references the original .bgeo.sc files as clip assets — a Houdini environment (or bgeo USD plugin) is required to load the geometry. Every cache needs a usdconfigsampleframe string detail attribute (USD Configure SOP, Sample Frame), because Houdini gives a cache without one no time samples. Generated topology covers polygon meshes and points without primitives. Tell the user about anything listed in missing_files, unusable_files, unsupported_geometry or unsupported_options.",
     "input_schema": {
       "type": "object",
       "required": [

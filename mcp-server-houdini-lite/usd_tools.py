@@ -196,6 +196,12 @@ def _to_dictionary_value(value, where: str):
     if kinds == {int}:
         return Vt.Int64Array(value)
     if kinds <= {int, float}:
+        inexact = [v for v in value if float(v) != v and v == v]
+        if inexact:
+            raise UsdOpenError(
+                f"{where} mixes integers and decimals, which USD stores as doubles, and "
+                f"{inexact[0]} has too many digits for one; keep such integers in a list of their own"
+            )
         return Vt.DoubleArray(value)
     raise UsdOpenError(
         f"{where} must be a list of strings, of booleans or of numbers, got: {value}"
@@ -1012,18 +1018,22 @@ def read_render_settings(path: str, load_payloads: bool = False) -> dict:
         elif prim.IsA(UsdRender.Product):
             product_prims[str(prim.GetPath())] = prim
 
+    def shared(prim):
+        """The prim that every instance of prim's contents shares."""
+        return (prim.GetPrimInPrototype() if prim.IsInstanceProxy() else prim).GetPath()
+
     claimed = set()
     render_settings = []
     for prim in settings_prims:
         products, missing = [], []
         rel = prim.GetRelationship("products")
         for target in (rel.GetForwardedTargets() if rel else []):
-            key = str(target)
-            product_prim = product_prims.get(key)
-            if product_prim is None:
-                missing.append(key)
+            # Not looked up in product_prims, which has the first instance only.
+            product_prim = stage.GetPrimAtPath(target)
+            if not product_prim or not product_prim.IsA(UsdRender.Product):
+                missing.append(str(target))
                 continue
-            claimed.add(key)
+            claimed.add(shared(product_prim))
             products.append(_read_render_product(stage, product_prim, base_names, prim))
 
         render_settings.append({
@@ -1037,7 +1047,7 @@ def read_render_settings(path: str, load_payloads: bool = False) -> dict:
     orphans = [
         _read_render_product(stage, product_prims[key], base_names)
         for key in sorted(product_prims)
-        if key not in claimed
+        if shared(product_prims[key]) not in claimed
     ]
 
     default_prim = stage.GetMetadata("renderSettingsPrimPath") or None
@@ -1665,7 +1675,7 @@ def _rebase_layer(target, source, output_path: str, keep: Collection[str]) -> di
     changed: dict[str, str] = {}
 
     def rebase(path: str) -> str:
-        new = rebase_asset_path(path, source.realPath, dst_dir)
+        new = rebase_asset_path(path, source, dst_dir)
         if new != path:
             changed[path] = new
         return new

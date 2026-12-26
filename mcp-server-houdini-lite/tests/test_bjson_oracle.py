@@ -115,7 +115,7 @@ def test_clip_metadata_reads_long_prim_paths():
 
     meta = _clip_metadata("long_paths")
 
-    assert meta["path_values"] == [(expected["prim_paths"], False)]
+    assert sorted(meta["parts"]) == sorted((path, "Polygon") for path in expected["prim_paths"])
 
 
 def test_clip_metadata_types_string_attributes_as_strings():

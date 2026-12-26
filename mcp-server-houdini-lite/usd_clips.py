@@ -10,8 +10,9 @@ Adapted from stitch_usd_clips.py (standalone CLI tool).
 import math
 import os
 import re
+from collections.abc import Sequence
 
-from pxr import Ar, Sdf, Tf, Usd, UsdGeom
+from pxr import Ar, Sdf, Tf, Usd, UsdGeom, UsdShade
 
 # ---------------------------------------------------------------------------
 # Exceptions
@@ -62,21 +63,29 @@ def resolve_filepath(template: str, frame: int) -> str:
     return _PYTHON_FRAME_RE.sub(lambda m: format(frame, m.group(1) or ""), resolved)
 
 
-def check_frame_template(template: str, frame_count: int, error: type[Exception]) -> None:
-    """Reject a template that cannot name one file per frame.
+def check_frame_template(template: str, frames: Sequence[int], error: type[Exception]) -> None:
+    """Reject a template that does not name a different file for each frame.
 
-    Without a frame token every frame resolves to the same file, and the
-    stitched result looks fine while holding a single frame.
+    Without a frame token, or with a format that rounds such as {frame:.0e},
+    frames share a file and the stitched result looks fine while missing some.
     """
-    if frame_count > 1 and not FRAME_TOKEN_RE.search(template):
+    if len(frames) > 1 and not FRAME_TOKEN_RE.search(template):
         raise error(
             f"filepath_template has no frame token ($F, $F4, {{frame}} or "
-            f"{{frame:04d}}), so all {frame_count} frames would read the same file: {template}"
+            f"{{frame:04d}}), so all {len(frames)} frames would read the same file: {template}"
         )
-    try:
-        resolve_filepath(template, 1)
-    except ValueError as e:
-        raise error(f"invalid frame token in filepath_template {template!r}: {e}") from e
+    first_use: dict[str, int] = {}
+    for frame in frames:
+        try:
+            path = resolve_filepath(template, frame)
+        except (ValueError, OverflowError) as e:
+            raise error(f"invalid frame token in filepath_template {template!r}: {e}") from e
+        other = first_use.setdefault(path, frame)
+        if other != frame:
+            raise error(
+                f"filepath_template names the same file for frames {other} and {frame}: "
+                f"{path}. Use a token that writes the whole number, such as {{frame:04d}}"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -268,8 +277,8 @@ def anchor_to_output(path: str, output_path: str) -> str:
     return str(resolved) if resolved else identifier
 
 
-def rebase_asset_path(path: str, layer_path: str, dst_dir: str) -> str:
-    """The string that names, from dst_dir, the file `path` names from layer_path.
+def rebase_asset_path(path: str, layer: Sdf.Layer, dst_dir: str) -> str:
+    """The string that names, from dst_dir, the file `path` names from layer.
 
     "./" and "../" paths are always anchored at the authoring layer, and a bare
     search path is too when the file sits beside that layer; the resolver says
@@ -282,12 +291,17 @@ def rebase_asset_path(path: str, layer_path: str, dst_dir: str) -> str:
     if (not outer or os.path.isabs(outer) or _URI_SCHEME_RE.match(outer)
             or "`" in path or "${" in path):
         return path
+    # No file has <UDIM> in its name, so one of the tiles is looked up instead.
+    tiles = UsdShade.UdimUtils.ResolveUdimTilePaths(outer, layer) if "<UDIM>" in outer else []
+    file = outer.replace("<UDIM>", tiles[0][1]) if tiles else outer
     resolver = Ar.GetResolver()
-    anchored = resolver.CreateIdentifier(outer, Ar.ResolvedPath(layer_path))
+    anchored = resolver.CreateIdentifier(file, Ar.ResolvedPath(layer.realPath))
     # Compared with the unanchored identifier, as SdfAnchorAssetPaths does,
     # so a merely normalized search path is not mistaken for an anchored one.
-    if anchored == resolver.CreateIdentifier(outer):
+    if anchored == resolver.CreateIdentifier(file):
         return path
+    if tiles:
+        anchored = os.path.join(os.path.dirname(layer.realPath), outer)
     try:
         rebased = os.path.relpath(anchored, dst_dir).replace("\\", "/")
         if not rebased.startswith("../"):
@@ -307,7 +321,7 @@ def _rebased_asset_value(value, attr, dst_dir: str):
     def rebase(asset):
         if authoring is None:
             return asset
-        path = rebase_asset_path(asset.path, authoring.realPath, dst_dir)
+        path = rebase_asset_path(asset.path, authoring, dst_dir)
         return asset if path == asset.path else Sdf.AssetPath(path)
 
     if isinstance(value, Sdf.AssetPath):
@@ -497,7 +511,7 @@ def stitch_clips(
 
     if fps is not None:
         _validate_fps(fps, "fps")
-    check_frame_template(filepath_template, frame_range[1] - frame_range[0] + 1, StitchClipsError)
+    check_frame_template(filepath_template, range(frame_range[0], frame_range[1] + 1), StitchClipsError)
 
     out_dir, topology_path, manifest_path, reserved = reserve_clip_outputs(
         output_path, gen_topology, gen_manifest, StitchClipsError

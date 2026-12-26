@@ -1075,7 +1075,9 @@ Automatically reads `usdconfigpathprefix` and `usdconfigsampleframe` detail attr
 
 When `frame_range` is omitted, only filenames matching `filepath_template` are scanned. The scanned file paths are preserved even when `usdconfigsampleframe` differs from the frame number in the filename. If two matching files declare the same `usdconfigsampleframe`, the operation is rejected instead of choosing one silently.
 
-A scan that finds nothing reports which of the four causes applies — the directory holds no `.bgeo.sc` at all; it holds some but none match `filepath_template`, which the message quotes; every matching file failed to parse, with the reason for the first; or matching files parsed but carry no usable `usdconfigsampleframe`. The template case means the template and the filenames disagree; only the last two are a reason to look at the caches themselves. When some files are usable and others are not, the rest are stitched and `skipped_files` lists the others; `strict` rejects them instead.
+A scan that finds nothing reports which of the four causes applies — the directory holds no `.bgeo.sc` at all; it holds some but none match `filepath_template`, which the message quotes; every matching file failed to parse, with the reason for the first; or matching files parsed but carry no usable `usdconfigsampleframe`. The template case means the template and the filenames disagree; only the last two are a reason to look at the caches themselves. When some files are usable and others are not, the rest are stitched and `unusable_files` lists the others.
+
+With an explicit `frame_range` every frame stays in the clips, as a missing file does, and `unusable_files` lists those that cannot be read or have no `usdconfigsampleframe`: their frames show nothing. `strict` rejects unusable files either way.
 
 **Prim paths and attributes**
 
@@ -1083,13 +1085,13 @@ The generated layers declare what Houdini's plugin will read from the cache, bec
 
 | Cache | Prims |
 |---|---|
-| polygons with a `path` or `name` primitive attribute | One Mesh per unique value. `path` wins over `name`, and an attribute named in `usdconfigpathattr` replaces both |
-| polygons without either, or where they are empty | A Mesh at `<usdconfigpathprefix>/mesh_0` |
+| polygons with a `path` or `name` primitive attribute | One Mesh per value. Each polygon uses its `path`, or its `name` when `path` is empty, and the attributes named in `usdconfigpathattr` replace both |
+| polygons without either, or where both are empty | A Mesh at `<usdconfigpathprefix>/mesh_0` |
 | points and no primitives | The same rules on the point attributes, giving Points prims and `points_0` |
 
-A relative value is placed under `usdconfigpathprefix` (`/Geometry` when the cache has none, the root when it is not a valid prim path, such as `/Geo/`), and characters USD does not allow become `_`. Attributes follow the plugin as well: `Cd` becomes `primvars:displayColor`, `v` becomes `velocities`, `pscale` on points becomes `widths`, and anything without a USD name becomes `primvars:<name>`.
+A relative value is placed under `usdconfigpathprefix` (`/Geometry` when the cache has none, the root when it is not a valid prim path, such as `/Geo/`), and characters USD does not allow become `_`. Parts that end up with the same path, such as `a-b` and `a_b`, or polygons and curves with one `path`, are numbered `a_b_0`, `a_b_1`. Attributes follow the plugin as well: `Cd` becomes `primvars:displayColor`, `v` becomes `velocities`, `pscale` on points becomes `widths`, and anything without a USD name becomes `primvars:<name>`.
 
-Every prim must be a descendant of `primpath`. Otherwise the tool raises `BgeoClipsError`: clip samples would not reach it, so the mismatch is surfaced instead of producing a broken stage. `primpath` itself (whether passed explicitly or auto-detected from `usdconfigpathprefix`) must also be an absolute path, and `fps` must be finite and positive.
+Every stitched prim must be `primpath` or a descendant of it. Otherwise the tool raises `BgeoClipsError`: clip samples would not reach it, so the mismatch is surfaced instead of producing a broken stage. `primpath` itself (whether passed explicitly or auto-detected from `usdconfigpathprefix`) must also be an absolute path, and `fps` must be finite and positive.
 
 **Input**
 
@@ -1102,7 +1104,7 @@ Every prim must be a descendant of `primpath`. Otherwise the tool raises `BgeoCl
 | `scene_range` | [int, int] | no | Scene timeline range (defaults to `frame_range`) |
 | `loop` | boolean | no | Loop file frames to fill `scene_range`. When both ranges are omitted, the scanned timeline is preserved and `loop` has no effect (default: `false`) |
 | `clip_set` | string | no | USD Clip Set name (default: `"default"`) |
-| `strict` | boolean | no | Abort if any source file is missing (default: `false`) |
+| `strict` | boolean | no | Abort if any source file is missing or unusable (default: `false`) |
 | `gen_topology` | boolean | no | Auto-generate `*.topology.usd` (default: `true`) |
 | `gen_manifest` | boolean | no | Auto-generate `*.manifest.usd` (default: `true`) |
 | `probe_frame` | integer | no | Frame used to build topology/manifest (default: first frame) |
@@ -1124,7 +1126,7 @@ Every prim must be a descendant of `primpath`. Otherwise the tool raises `BgeoCl
   "scene_range": [1001, 1100],
   "frame_count": 100,
   "missing_files": [],
-  "skipped_files": [
+  "unusable_files": [
     { "path": "/cache/sim.1057.bgeo.sc", "reason": "could not read ...: file is truncated: ..." }
   ],
   "unsupported_geometry": [],
@@ -1168,6 +1170,7 @@ Treat `is_error: true` and a JSON-RPC error as equally fatal. Do not infer from 
 
 - **Prims come from the probe frame only.** A prim or attribute that first appears in a later frame is not declared and does not show. Pass a `probe_frame` that has everything.
 - **Polygon meshes and points only.** Curves, tetrahedra, packed primitives, volumes and quadrics are reported in `unsupported_geometry`, not stitched.
+- **Two rare name clashes are numbered differently from Houdini**, and the polygons involved show nothing: polygons with the same `path` or `name` as loose points, and polygons whose name only equals that of several quadrics or packed primitives after `_` is filled in (`a_b` next to spheres named `a-b`).
 - **Topology layer authors typeless ancestor prims.** `DefinePrim("/Geo/mesh_0", "Mesh")` creates `/Geo` as `def "Geo"` (no specifier). The main USD layer defines it as `def Xform "Geo"`, so composed typeName is correct — but `usdchecker` may flag the typeless declaration in the topology layer alone.
 
 ---

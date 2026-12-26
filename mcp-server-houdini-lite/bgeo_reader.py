@@ -15,6 +15,7 @@ import array
 import re
 import struct
 from dataclasses import dataclass
+from itertools import chain, repeat
 from typing import NamedTuple
 
 # ── Constants ─────────────────────────────────────────────────────────────────
@@ -353,13 +354,53 @@ def _extract_attr_entry(entry) -> tuple[BgeoAttrib, list | None, object] | None:
     )
 
 
-def _any_unset(data, values) -> bool:
-    """Whether some element has no string, which is stored as the index -1."""
-    if isinstance(values, list):
-        return any(_any_unset(data, v) for v in values)
-    if not isinstance(values, _UniformArray) or values.kind != 0x13:
-        return False
-    return -1 in array.array("i", data[values.start: values.start + 4 * values.count])
+def _string_indices(data, name: str, stored, count: int) -> array.array:
+    """The string table index of each of `count` elements, -1 where it has none.
+
+    Values are stored in pages, and a page of equal ones as a single value. See
+    _rawPageDataToTupleArray in the hgeo.py that ships with Houdini.
+    """
+    fields = _pairs(stored)
+    raw, page_size = fields.get("rawpagedata"), fields.get("pagesize")
+    if not isinstance(raw, _UniformArray) or raw.kind != 0x13 or not page_size or fields.get("size") != 1:
+        raise ParseError(f"attribute {name!r} does not store one string per element in pages")
+    values = array.array("i", data[raw.start: raw.start + 4 * raw.count])
+
+    flags = (fields.get("constantpageflags") or [None])[0]
+    if isinstance(flags, _UniformArray):
+        # Booleans are packed 32 to a word, the first one in the lowest bit.
+        constant = int.from_bytes(data[flags.start: flags.start + (flags.count + 31) // 32 * 4], "little")
+        packed, values, pos = values, array.array("i"), 0
+        for page in range(flags.count):
+            length = min(page_size, count - len(values))
+            if constant >> page & 1:
+                values.extend(packed[pos: pos + 1] * length)
+                pos += 1
+            else:
+                values.extend(packed[pos: pos + length])
+                pos += length
+    if len(values) != count:
+        raise ParseError(f"attribute {name!r} has {len(values)} values for {count} elements")
+    return values
+
+
+def _read_parts(data, runs: list[tuple[str, int]], columns: list[tuple[str, list, object]]) -> list[tuple[str, str]]:
+    """The distinct (name, type) pairs of the elements, in order of appearance.
+
+    An element is named by the first of the columns, (attribute, string table,
+    stored values), in which it has a string, and "" when there is none.
+    """
+    types = list(dict.fromkeys(kind for kind, _ in runs))
+    if not columns:
+        return [("", kind) for kind in types]
+    count = sum(n for _, n in runs)
+    indices = [_string_indices(data, name, stored, count) for name, _, stored in columns]
+    kinds = repeat(types[0]) if len(types) == 1 else chain.from_iterable(repeat(k, n) for k, n in runs)
+    parts: dict[tuple[str, str], None] = {}
+    for *row, kind in dict.fromkeys(zip(*indices, kinds)):
+        strings = (table[i] for (_, table, _), i in zip(columns, row) if 0 <= i < len(table))
+        parts[next(filter(None, strings), ""), kind] = None
+    return list(parts)
 
 
 # Houdini abbreviates the run types it writes for consecutive primitives.
@@ -370,28 +411,46 @@ _PRIM_TYPE_NAMES = {"p_r": "Polygon", "c_r": "PolygonCurve", "t_r": "Tetrahedron
 _MAX_PRIM_VALUES = 100_000
 
 
+def _read_prim_runs(reader: _BJsonReader, runs: list[tuple[str, int]]) -> None:
+    """Append (type, how many) to runs for each entry of the primitives section,
+    which lists the primitives in order."""
+    reader.enter_array()
+    while reader._peek_value() != _JID_ARRAY_END:
+        reader.enter_array()
+        definition = _pairs(reader.read())
+        name = definition.get("runtype", definition.get("type"))
+        if not isinstance(name, str):
+            raise ParseError(f"primitive without a type at byte {reader.pos}")
+        name = _PRIM_TYPE_NAMES.get(name, name)
+        runs.append((name, 1))
+        if "runtype" in definition:
+            count = 0
+            reader.enter_array()
+            while reader._peek_value() != _JID_ARRAY_END:
+                reader.read()
+                count += 1
+            reader.pos += 1
+        else:
+            count = _pairs(reader.read()).get("n_p", 1)
+        runs[-1] = (name, count)
+        while reader._peek_value() != _JID_ARRAY_END:
+            reader.read()
+        reader.pos += 1
+    reader.pos += 1
+
+
 def _read_prim_types(reader: _BJsonReader) -> tuple[list[str], bool]:
     """Distinct primitive types in the primitives section, and whether all of
     it was read. When not, the reader is left inside the section."""
-    types: list[str] = []
+    runs: list[tuple[str, int]] = []
     reader.budget = _MAX_PRIM_VALUES
     try:
-        reader.enter_array()
-        while reader._peek_value() != _JID_ARRAY_END:
-            reader.enter_array()
-            definition = _pairs(reader.read())
-            name = definition.get("runtype", definition.get("type"))
-            if isinstance(name, str):
-                types.append(_PRIM_TYPE_NAMES.get(name, name))
-            while reader._peek_value() != _JID_ARRAY_END:
-                reader.read()
-            reader.pos += 1
-        reader.pos += 1
+        _read_prim_runs(reader, runs)
         complete = True
     except _BudgetSpent:
         complete = False
     reader.budget = None
-    return list(dict.fromkeys(types)), complete
+    return list(dict.fromkeys(name for name, _ in runs)), complete
 
 
 _ATTRIB_SECTIONS = {
@@ -426,9 +485,12 @@ def _unique_strings(strings: list | None) -> list[str]:
 _USED_OPTIONS = {"usdconfigpathprefix", "usdconfigsampleframe", "usdconfigpathattr"}
 
 
-def read_bgeo_clip_metadata(data) -> dict:
+def read_bgeo_clip_metadata(data, with_parts: bool = True) -> dict:
     """
     Extract USD clip configuration from an uncompressed BJSON cache.
+
+    Without with_parts, prim_types and parts stay empty. They take reading the
+    primitives and a value per element, which a scan over many files can skip.
 
     Returns:
         npoints       int
@@ -439,15 +501,14 @@ def read_bgeo_clip_metadata(data) -> dict:
                                      attribute, which Houdini ignores
         sample_frame  int | None   — the same value when it is a whole number
         prim_types    list[str]    — distinct primitive types, e.g. "Polygon"
-        prim_types_complete bool   — False when there were too many to read all
         nvertices     int
-        path_values   list[(list[str], bool)] — for each attribute that names
-                                     USD prims ('path', then 'name', unless
-                                     usdconfigpathattr says otherwise), its
-                                     unique values and whether some elements
-                                     have none and use the next attribute. They
-                                     are primitive attributes, or point ones
-                                     when the cache has no primitives
+        parts         list[(str, str)] — distinct (name, primitive type) pairs,
+                                     in order of appearance. An element is named
+                                     by the first attribute it has a value for
+                                     ('path', then 'name', unless
+                                     usdconfigpathattr says otherwise), or "".
+                                     Without primitives the elements are the
+                                     points, of type "Point"
         other_options list[str]    — usdconfig* attributes not covered above
         point_attribs, prim_attribs, vertex_attribs, detail_attribs
                       list[BgeoAttrib] — without usdconfig* and the attributes
@@ -463,15 +524,15 @@ def read_bgeo_clip_metadata(data) -> dict:
     npoints = nprims = nvertices = 0
     config: dict[str, str] = {}
     entries: list = []
-    prim_types: list[str] = []
-    prim_types_complete = True
+    runs: list[tuple[str, int]] = []
     attribs: dict[str, list[BgeoAttrib]] = {"point": [], "prim": [], "vertex": [], "detail": []}
 
     while reader._peek_value() != _JID_ARRAY_END:
         key = reader.read()
         if key == "primitives":
             # Everything the stitcher needs comes before the end of this section.
-            prim_types, prim_types_complete = _read_prim_types(reader)
+            if with_parts:
+                _read_prim_runs(reader, runs)
             break
         val = reader.read()
         if key == "pointcount":
@@ -489,15 +550,21 @@ def read_bgeo_clip_metadata(data) -> dict:
             config[attrib.name] = (_unique_strings(strings) or [""])[0]
 
     path_names = re.split(r"[,\s]+", config.get("usdconfigpathattr") or "path,name")
-    path_values = {}
+    columns = {}
     for scope, attrib, strings, values in entries:
         if attrib.name in path_names:
             if attrib.kind == "string" and scope == ("prim" if nprims else "point"):
-                path_values[attrib.name] = (
-                    [s for s in _unique_strings(strings) if s], _any_unset(data, values)
-                )
+                columns[attrib.name] = (attrib.name, strings or [], values)
         elif not (scope == "detail" and attrib.name in options):
             attribs[scope].append(attrib)
+
+    parts = []
+    if with_parts:
+        if sum(n for _, n in runs) != nprims:
+            raise ParseError(f"the primitives section does not hold the {nprims} primitives of the header")
+        parts = _read_parts(
+            data, runs or [("Point", npoints)], [columns[n] for n in path_names if n in columns]
+        )
 
     frame_text = config.get("usdconfigsampleframe")
     try:
@@ -511,9 +578,8 @@ def read_bgeo_clip_metadata(data) -> dict:
         "path_prefix": config.get("usdconfigpathprefix"),
         "sample_frame_text": frame_text,
         "sample_frame": int(frame) if frame is not None and frame.is_integer() else None,
-        "prim_types": prim_types,
-        "prim_types_complete": prim_types_complete,
-        "path_values": [path_values[n] for n in path_names if n in path_values],
+        "prim_types": list(dict.fromkeys(name for name, _ in runs)),
+        "parts": parts,
         "other_options": [n for n in options if n not in _USED_OPTIONS],
         "point_attribs": attribs["point"],
         "prim_attribs": attribs["prim"],

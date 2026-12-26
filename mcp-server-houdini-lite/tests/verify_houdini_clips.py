@@ -162,6 +162,38 @@ def usd_named(frame):
     return geo
 
 
+def usd_split(frame):
+    """Prims the plugin has to rename, in a cache that mixes primitive types.
+
+    Long enough for the names to span several pages, some of them constant.
+    """
+    geo = hou.Geometry()
+    for name in ("path", "name"):
+        geo.addAttrib(PRIM, name, "")
+    parts = [
+        ("both", "", 2, True), ("", "", 1, True), ("both", "", 3, False), ("", "both", 1, True),
+        ("/Geo/mesh_0", "/Outside/unused", 1, True), ("a-b", "", 1, True), ("a_b", "", 1, True),
+        ("\u77f3\u982d", "", 1, True), ("/Outside/curve", "", 1, False), ("long", "", 3000, True),
+        ("", "tail", 700, True),
+    ]
+    points = geo.createPoints([(0.0, 0.0, 0.0)] * 11)
+    for path, name, count, closed in parts:
+        prims = geo.createPolygons([points[i % 9: i % 9 + 3] for i in range(count)], closed)
+        for prim in prims:
+            prim.setAttribValue("path", path)
+            prim.setAttribValue("name", name)
+    return geo
+
+
+def usd_anchor(frame):
+    """A mesh at the path prefix itself, which the clips are attached to."""
+    geo = hou.Geometry()
+    geo.createPolygons([geo.createPoints([(0.0, 0.0, 0.0)] * 3)])
+    geo.addAttrib(PRIM, "path", "")
+    geo.prims()[0].setAttribValue("path", "/Geo")
+    return geo
+
+
 def _curve(geo, points):
     curve = geo.createPolygon(is_closed=False)
     for point in points:
@@ -185,7 +217,7 @@ def usd_mixed(frame):
     return geo
 
 
-FIXTURE_CASES = (usd_mesh, usd_unnamed, usd_points, usd_named)
+FIXTURE_CASES = (usd_mesh, usd_unnamed, usd_points, usd_named, usd_split, usd_anchor)
 REFUSED_OR_PARTIAL = (usd_curves, usd_mixed)
 
 
@@ -245,6 +277,8 @@ def verify():
                 for frame, path in files.items():
                     direct = Usd.Stage.Open(path)
                     for prim in _geometry_prims(direct):
+                        if prim.IsA(UsdGeom.Curves):
+                            continue  # reported in unsupported_geometry
                         other = stitched.GetPrimAtPath(prim.GetPath())
                         where = f"{name} manifest={manifest} frame {frame} {prim.GetPath()}"
                         if not other or other.GetTypeName() != prim.GetTypeName():

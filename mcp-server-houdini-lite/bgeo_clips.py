@@ -15,10 +15,12 @@ import os
 import posixpath
 import re
 import struct
+from collections import Counter
 from collections.abc import Iterator
+from itertools import count
 from typing import NamedTuple
 
-from pxr import Sdf, Tf, Usd, UsdGeom, Vt
+from pxr import Sdf, Usd, UsdGeom, Vt
 
 from bgeo_reader import BgeoAttrib, ParseError, read_bgeo_clip_metadata
 from blosc_io import BgeoStream, BloscDecompressError
@@ -43,15 +45,16 @@ class BgeoClipsError(Exception):
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _read_meta(path: str) -> dict:
+def _read_meta(path: str, with_parts: bool = True) -> dict:
     """Read the clip configuration from a single .bgeo.sc file."""
     try:
         with BgeoStream(path) as data:
-            return read_bgeo_clip_metadata(data)
+            return read_bgeo_clip_metadata(data, with_parts)
     except (OSError, BloscDecompressError, ParseError, struct.error) as e:
         raise BgeoClipsError(f"could not read {path}: {e}") from e
 
 
+_NO_SAMPLE_FRAME = "no string detail attribute usdconfigsampleframe"
 _SAMPLE_FRAME_FIX = (
     "Houdini's bgeo USD plugin writes time samples only for a cache with a string "
     "detail attribute of that name, and Value Clips read nothing else. Enable "
@@ -99,7 +102,7 @@ def _scan_directory(filepath_template: str) -> tuple[dict[int, str], list[dict]]
     Scan the directory implied by filepath_template for all .bgeo.sc files and
     read their usdconfigsampleframe.
 
-    Returns ({frame: path}, skipped), where skipped lists the files that match
+    Returns ({frame: path}, unusable), where unusable lists the files that match
     the template but cannot be placed on the timeline, as {path, reason}.
     """
     directory = os.path.dirname(os.path.abspath(filepath_template))
@@ -111,7 +114,7 @@ def _scan_directory(filepath_template: str) -> tuple[dict[int, str], list[dict]]
     bgeo_count = 0
     matched_count = 0
     unreadable_count = 0
-    skipped: list[dict] = []
+    unusable: list[dict] = []
     for fname in sorted(os.listdir(directory)):
         if not fname.lower().endswith(".bgeo.sc"):
             continue
@@ -121,17 +124,17 @@ def _scan_directory(filepath_template: str) -> tuple[dict[int, str], list[dict]]
         matched_count += 1
         fpath = os.path.join(directory, fname)
         try:
-            meta = _read_meta(fpath)
+            meta = _read_meta(fpath, with_parts=False)
         except Exception as e:
-            skipped.append({"path": fpath, "reason": str(e)})
+            unusable.append({"path": fpath, "reason": str(e)})
             unreadable_count += 1
             continue
 
         sample_frame = meta["sample_frame"]
         if sample_frame is None:
             text = meta["sample_frame_text"]
-            skipped.append({"path": fpath, "reason": (
-                "no string detail attribute usdconfigsampleframe" if text is None
+            unusable.append({"path": fpath, "reason": (
+                _NO_SAMPLE_FRAME if text is None
                 else f"usdconfigsampleframe is not a whole frame number: {text!r}"
             )})
             continue
@@ -154,14 +157,30 @@ def _scan_directory(filepath_template: str) -> tuple[dict[int, str], list[dict]]
         if unreadable_count == matched_count:
             raise BgeoClipsError(
                 f"all {matched_count} file(s) matching the template in {directory} "
-                f"are unreadable (first: {skipped[0]['reason']})"
+                f"are unreadable (first: {unusable[0]['reason']})"
             )
         raise BgeoClipsError(
             f"{matched_count - unreadable_count} readable file(s) match the template "
             f"in {directory}, but none declare a usable usdconfigsampleframe. "
             f"{_SAMPLE_FRAME_FIX}"
         )
-    return frame_map, skipped
+    return frame_map, unusable
+
+
+def _without_samples(paths: list[str]) -> list[dict]:
+    """The files among paths that give the clips no values, as {path, reason}.
+
+    A usdconfigsampleframe that is not a frame number is fine here. Houdini
+    still gives such a cache one sample, at 0, and a clip holds it for its frame.
+    """
+    unusable = []
+    for path in paths:
+        try:
+            if _read_meta(path, with_parts=False)["sample_frame_text"] is None:
+                unusable.append({"path": path, "reason": _NO_SAMPLE_FRAME})
+        except BgeoClipsError as e:
+            unusable.append({"path": path, "reason": str(e)})
+    return unusable
 
 
 # ---------------------------------------------------------------------------
@@ -306,6 +325,7 @@ def _write_clips_layer(
     asset_paths: list[str],
     scene_frames: list[int],
     file_frames: list[int],
+    primpath_is_geometry: bool,
 ) -> None:
     """Write the Value Clips stage through Sdf, in the format output_path names.
 
@@ -332,7 +352,9 @@ def _write_clips_layer(
     for prefix in path.GetPrefixes():
         spec = Sdf.CreatePrimInLayer(layer, prefix)
         spec.specifier = Sdf.SpecifierDef
-        spec.typeName = "Xform"
+        # A type here would win over the one the topology gives a geometry prim.
+        if prefix != path or not primpath_is_geometry:
+            spec.typeName = "Xform"
     layer.defaultPrim = path.GetPrefixes()[0].name
 
     clips: dict = {
@@ -355,7 +377,15 @@ def _write_clips_layer(
 
 # Primitive types the plugin turns into a Mesh. "Poly" is what older versions
 # wrote for "Polygon".
-_MESH_PRIM_TYPES = {"Polygon", "PolySoup", "Poly"}
+_MESH_PRIM_TYPES = ("Polygon", "Poly", "PolySoup")
+
+# What the plugin calls elements without a name, when not the type in lower case.
+_DEFAULT_NAMES = {
+    "Point": "points", "Polygon": "mesh", "Poly": "mesh", "PolySoup": "mesh",
+    "PolygonCurve": "curve", "BezierCurve": "curve", "NURBCurve": "curve", "Tetrahedron": "tetmesh",
+    "Tube": "mesh", "Circle": "mesh",
+}
+_VOLUME_PRIM_TYPES = ("Volume", "VDB")
 
 
 def _unsupported_prim_types(meta: dict, probe_path: str) -> list[str]:
@@ -372,7 +402,7 @@ def _unsupported_prim_types(meta: dict, probe_path: str) -> list[str]:
     if meta["nprims"] == 0:
         return []
     unsupported = [t for t in meta["prim_types"] if t not in _MESH_PRIM_TYPES]
-    if meta["prim_types_complete"] and len(unsupported) == len(meta["prim_types"]):
+    if len(unsupported) == len(meta["prim_types"]):
         raise BgeoClipsError(
             f"cannot generate topology for {probe_path}: it holds {unsupported}, and only "
             f"polygon meshes and points without primitives are supported"
@@ -384,28 +414,67 @@ def _unsupported_prim_types(meta: dict, probe_path: str) -> list[str]:
     return unsupported
 
 
-def _geometry_paths(meta: dict) -> list[str]:
-    """The prims the plugin splits a cache into.
+def _geometry_paths(meta: dict) -> dict[str, str]:
+    """The prims the plugin splits a cache into, as {path: primitive type}.
 
-    Each element goes to the prim named by the first of its path attributes
-    that is set, or to the plugin's default name when none is. Which elements
-    those are is not worked out: when some have no 'path' and there is a 'name'
-    too, all of its values are listed, and one that no element ends up using
-    is a prim without data.
+    Elements with one name and type make up one prim, and names are compared as
+    stored: "a-b" and "a_b" stay apart although both become a_b.
+
+    Quadrics and packed primitives make a prim each but count as one here, and
+    loose points beside primitives are not seen. Either can only matter to the
+    numbers of polygons that share a path with them.
     """
     prefix = _path_prefix(meta)
-    paths = []
-    for values, some_unset in meta["path_values"]:
-        for value in values:
-            absolute = posixpath.normpath(posixpath.join(prefix, value))
-            names = [Tf.MakeValidIdentifier(n) for n in absolute.split("/") if n]
-            if names:  # The plugin drops what a value of "/" would put on the root.
-                paths.append("/" + "/".join(names))
-        if not some_unset:
-            break
-    else:
-        paths.append(posixpath.join(prefix, "mesh_0" if meta["nprims"] else "points_0"))
-    return list(dict.fromkeys(paths))
+    groups: dict[tuple[str, bool], list[str]] = {}
+    for name, kind in meta["parts"]:
+        is_volume = kind in _VOLUME_PRIM_TYPES
+        # A volume goes under a Volume prim of its own unless its name is absolute.
+        if not is_volume or name.startswith("/"):
+            groups.setdefault((name, is_volume), []).append(kind)
+
+    wanted: list[tuple[str, str]] = []
+    unnamed: Counter[str] = Counter()
+    for (name, _), kinds in groups.items():
+        # Polygons come first and polygon soups next, whatever the file order.
+        for kind in sorted(kinds, key=lambda k: (k not in _MESH_PRIM_TYPES, k == "PolySoup")):
+            if name:
+                absolute = posixpath.normpath(posixpath.join(prefix, name))
+                path = "".join(f"/{_identifier(n)}" for n in absolute.split("/") if n)
+            else:
+                default = _DEFAULT_NAMES.get(kind, kind.lower())
+                path = posixpath.join(prefix, f"{default}_{unnamed[default]}")
+                unnamed[default] += 1
+            if path:  # The plugin drops what a name of "/" would put on the root.
+                wanted.append((path, kind))
+    return dict(zip(_number_duplicates([path for path, _ in wanted]), [kind for _, kind in wanted]))
+
+
+def _identifier(name: str) -> str:
+    """name with "_" for what USD does not allow. Unlike Tf.MakeValidIdentifier
+    this keeps letters outside ASCII, as the plugin does."""
+    return "".join(c if f"{'_' if i else ''}{c}".isidentifier() else "_" for i, c in enumerate(name))
+
+
+def _number_duplicates(paths: list[str]) -> list[str]:
+    """Rename paths that occur more than once the way the plugin does.
+
+    The second "a" makes the first a_0 and becomes a_1, unless those are taken:
+    the first then moves on to the next free number, while the second counts as
+    a duplicate of what has that name and turns into a_1_1.
+    """
+    result = list(paths)
+    owners: dict[str, int] = {}
+    numbers: dict[str, int] = {}
+    for i, path in enumerate(paths):
+        while path in owners:
+            if path not in numbers:
+                numbers[path] = next(n for n in count() if f"{path}_{n}" not in owners)
+                result[owners[path]] = f"{path}_{numbers[path]}"
+            numbers[path] += 1
+            path = f"{path}_{numbers[path]}"
+        owners[path] = i
+        result[i] = path
+    return result
 
 
 def _path_prefix(meta: dict) -> str:
@@ -430,7 +499,9 @@ def _write_geometry_layer(layer_path: str, meta: dict, primpath: str, is_manifes
     attribs = list(_usd_attribs(meta, on_points))
 
     stage = Usd.Stage.CreateNew(layer_path)
-    for path in _geometry_paths(meta):
+    for path, kind in _geometry_paths(meta).items():
+        if not on_points and kind not in _MESH_PRIM_TYPES:
+            continue
         prim = stage.DefinePrim(path, "Points" if on_points else "Mesh")
         primvars = UsdGeom.PrimvarsAPI(prim)
         for attrib in attribs:
@@ -511,16 +582,11 @@ def stitch_bgeo_clips(
         # --- 1. Build frame map {scene_frame: bgeo_path} ---
         auto_detected_frame_range = frame_range is None
         frame_map: dict[int, str] = {}
-        skipped: list[dict] = []
+        unusable: list[dict] = []
         if frame_range is None:
             # _scan_directory raises with a cause-specific message when it finds
             # nothing, so frame_map is non-empty here.
-            frame_map, skipped = _scan_directory(_scan_template(filepath_template, output_path))
-            if skipped and strict:
-                raise BgeoClipsError(
-                    f"strict mode: {len(skipped)} file(s) matching the template cannot be "
-                    f"used (first: {skipped[0]['path']}: {skipped[0]['reason']})"
-                )
+            frame_map, unusable = _scan_directory(_scan_template(filepath_template, output_path))
             sorted_frames = sorted(frame_map.keys())
             frame_range = (sorted_frames[0], sorted_frames[-1])
             filepaths = [frame_map[f] for f in sorted_frames]
@@ -533,7 +599,7 @@ def stitch_bgeo_clips(
                     f"invalid frame_range: start ({frame_range[0]}) > end ({frame_range[1]})"
                 )
             all_frames = list(range(frame_range[0], frame_range[1] + 1))
-            check_frame_template(filepath_template, len(all_frames), BgeoClipsError)
+            check_frame_template(filepath_template, all_frames, BgeoClipsError)
             filepaths = [resolve_filepath(filepath_template, f) for f in all_frames]
             file_frames = all_frames
 
@@ -543,15 +609,20 @@ def stitch_bgeo_clips(
         # --- 2. Validate files ---
         # Paths are written as given; they are checked where USD will resolve
         # them from the output layer.
-        missing = [
-            anchor_to_output(p, output_path) for p in filepaths
-            if not os.path.exists(anchor_to_output(p, output_path))
-        ]
+        located = [anchor_to_output(p, output_path) for p in filepaths]
+        missing = [p for p in located if not os.path.exists(p)]
         if missing:
             msg = f"[WARNING] {len(missing)} file(s) missing"
             if strict:
                 raise BgeoClipsError(f"strict mode: {msg}")
             print(msg)
+        if not auto_detected_frame_range:
+            unusable = _without_samples([p for p in located if p not in missing])
+        if unusable and strict:
+            raise BgeoClipsError(
+                f"strict mode: {len(unusable)} file(s) matching the template cannot be "
+                f"used (first: {unusable[0]['path']}: {unusable[0]['reason']})"
+            )
 
         # --- 3. Determine probe path ---
         if probe_file is not None:
@@ -580,19 +651,18 @@ def stitch_bgeo_clips(
 
         # --- 4. Auto-detect primpath ---
         probe_meta = _read_meta(probe_path)
-        # Only its absence matters here. Text that is not a frame number still
-        # gives the cache one sample, at 0, and a clip holds it for its frame.
         if not auto_detected_frame_range and probe_meta["sample_frame_text"] is None:
             raise BgeoClipsError(
-                f"no string detail attribute usdconfigsampleframe in {probe_path}. "
+                f"{_NO_SAMPLE_FRAME} in {probe_path}. "
                 f"{_SAMPLE_FRAME_FIX}"
             )
+        geometry_paths = _geometry_paths(probe_meta)
         if primpath is None:
             primpath = _path_prefix(probe_meta)
             if primpath == "/":
                 raise BgeoClipsError(
                     f"usdconfigpathprefix {probe_meta['path_prefix']!r} in {probe_path} is not a prim "
-                    f"path, so Houdini puts the prims at the root: {_geometry_paths(probe_meta)}. "
+                    f"path, so Houdini puts the prims at the root: {list(geometry_paths)}. "
                     f"Set it to one such as '/Geometry', or pass a primpath that contains them."
                 )
             print(f"[INFO] Auto-detected primpath: {primpath}")
@@ -605,9 +675,11 @@ def stitch_bgeo_clips(
         # --- 4b. Cross-check: every prim in the clips must be a descendant of
         # primpath. The plugin places an absolute 'path' value as it is, outside
         # usdconfigpathprefix too, and clip samples would not reach it there.
-        # Surface this loudly instead of producing a broken output.
+        # Surface this loudly instead of producing a broken output. Primitives
+        # that are not stitched only matter when the cache has nothing else.
+        stitched = [p for p, kind in geometry_paths.items() if kind in ("Point", *_MESH_PRIM_TYPES)]
         misplaced = [
-            path for path in _geometry_paths(probe_meta)
+            path for path in stitched or geometry_paths
             if not Sdf.Path(path).HasPrefix(Sdf.Path(primpath))
         ]
         if misplaced:
@@ -694,6 +766,7 @@ def stitch_bgeo_clips(
             asset_paths=filepaths,
             scene_frames=scene_frames,
             file_frames=file_frames,
+            primpath_is_geometry=primpath in geometry_paths,
         )
         print(f"[INFO] Output written → {output_path}")
 
@@ -709,7 +782,7 @@ def stitch_bgeo_clips(
             "scene_range": list(scene_range),
             "frame_count": len(scene_frames),
             "missing_files": missing,
-            "skipped_files": skipped,
+            "unusable_files": unusable,
             "unsupported_geometry": unsupported,
             "unsupported_options": probe_meta["other_options"],
         }

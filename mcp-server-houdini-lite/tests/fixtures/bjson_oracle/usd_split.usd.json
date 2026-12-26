@@ -1,0 +1,245 @@
+{
+ "houdini_version": "22.0.508",
+ "prims": {
+  "/Geo/a_b_0": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/a_b_1": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/both_0": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/both_1": {
+   "attributes": {
+    "curveVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "BasisCurves"
+  },
+  "/Geo/long": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/mesh_0_0": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/mesh_0_1": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/tail": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/\u77f3\u982d": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Outside/curve": {
+   "attributes": {
+    "curveVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "BasisCurves"
+  }
+ }
+}
