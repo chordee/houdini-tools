@@ -133,7 +133,7 @@ def test_export_claims_the_output_path_at_write_time(tmp_path):
     taken.write_text("#usda 1.0\n", encoding="utf-8")
 
     with pytest.raises(UsdOpenError, match="already exists"):
-        usd_tools._save_or_export(source, str(tmp_path / "src.usda"), str(taken))
+        usd_tools._save_or_export(source, source, str(tmp_path / "src.usda"), str(taken))
 
     assert taken.read_text(encoding="utf-8") == "#usda 1.0\n"
 

@@ -1,0 +1,105 @@
+{
+ "houdini_version": "22.0.508",
+ "prims": {
+  "/Geo/__piece_1": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/kept": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/mesh_0": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  },
+  "/Geo/under/it": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  }
+ }
+}

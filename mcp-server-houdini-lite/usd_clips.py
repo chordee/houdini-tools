@@ -10,8 +10,9 @@ Adapted from stitch_usd_clips.py (standalone CLI tool).
 import math
 import os
 import re
+from collections.abc import Sequence
 
-from pxr import Ar, Sdf, Tf, Usd
+from pxr import Ar, Sdf, Tf, Usd, UsdGeom, UsdShade
 
 # ---------------------------------------------------------------------------
 # Exceptions
@@ -40,8 +41,10 @@ def _validate_range(value: tuple[int, int], name: str) -> None:
         )
 
 
-_HOUDINI_FRAME_RE = re.compile(r'\$F(\d*)')
+# "$F" followed by a letter is another variable, such as $FPS or $FF.
+_HOUDINI_FRAME_RE = re.compile(r'\$F(?:(\d+)|(?![A-Za-z]))')
 _PYTHON_FRAME_RE = re.compile(r'\{frame(?::([^}]*))?\}')
+FRAME_TOKEN_RE = re.compile(f"{_HOUDINI_FRAME_RE.pattern}|{_PYTHON_FRAME_RE.pattern}")
 
 
 def resolve_filepath(template: str, frame: int) -> str:
@@ -58,6 +61,31 @@ def resolve_filepath(template: str, frame: int) -> str:
         return f"{frame:0{padding}d}"
     resolved = _HOUDINI_FRAME_RE.sub(replace_houdini, template)
     return _PYTHON_FRAME_RE.sub(lambda m: format(frame, m.group(1) or ""), resolved)
+
+
+def check_frame_template(template: str, frames: Sequence[int], error: type[Exception]) -> None:
+    """Reject a template that does not name a different file for each frame.
+
+    Without a frame token, or with a format that rounds such as {frame:.0e},
+    frames share a file and the stitched result looks fine while missing some.
+    """
+    if len(frames) > 1 and not FRAME_TOKEN_RE.search(template):
+        raise error(
+            f"filepath_template has no frame token ($F, $F4, {{frame}} or "
+            f"{{frame:04d}}), so all {len(frames)} frames would read the same file: {template}"
+        )
+    first_use: dict[str, int] = {}
+    for frame in frames:
+        try:
+            path = resolve_filepath(template, frame)
+        except (ValueError, OverflowError) as e:
+            raise error(f"invalid frame token in filepath_template {template!r}: {e}") from e
+        other = first_use.setdefault(path, frame)
+        if other != frame:
+            raise error(
+                f"filepath_template names the same file for frames {other} and {frame}: "
+                f"{path}. Use a token that writes the whole number, such as {{frame:04d}}"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -249,35 +277,52 @@ def anchor_to_output(path: str, output_path: str) -> str:
     return str(resolved) if resolved else identifier
 
 
-def _rebased_asset_value(value, attr, dst_dir: str):
-    """Rewrite asset paths that depend on the probe layer's location so they
-    still resolve from dst_dir.
+def rebase_asset_path(path: str, layer: Sdf.Layer, dst_dir: str) -> str:
+    """The string that names, from dst_dir, the file `path` names from layer.
 
-    The topology layer lives beside the output, not beside the probe frame.
     "./" and "../" paths are always anchored at the authoring layer, and a bare
     search path is too when the file sits beside that layer; the resolver says
-    which. Absolute paths, resolver URIs and search paths found elsewhere mean
-    the same thing from any layer and are left alone.
+    which. Absolute paths, resolver URIs, expressions and search paths found
+    elsewhere mean the same thing from any layer and are left alone.
     """
-    authoring = next((s.layer for s in attr.GetPropertyStack() if s.HasDefaultValue()), None)
+    # Options for the file format, "a.usd:SDF_FORMAT_ARGS:x=y", are not part of
+    # the path, and with them on a bare "a.usd" looks like a URI scheme.
+    outer, marker, format_args = path.partition(":SDF_FORMAT_ARGS:")
+    if (not outer or os.path.isabs(outer) or _URI_SCHEME_RE.match(outer)
+            or "`" in path or "${" in path):
+        return path
+    # No file has <UDIM> in its name, so one of the tiles is looked up instead.
+    tiles = UsdShade.UdimUtils.ResolveUdimTilePaths(outer, layer) if "<UDIM>" in outer else []
+    file = outer.replace("<UDIM>", tiles[0][1]) if tiles else outer
     resolver = Ar.GetResolver()
+    anchored = resolver.CreateIdentifier(file, Ar.ResolvedPath(layer.realPath))
+    # Compared with the unanchored identifier, as SdfAnchorAssetPaths does,
+    # so a merely normalized search path is not mistaken for an anchored one.
+    if anchored == resolver.CreateIdentifier(file):
+        return path
+    if tiles:
+        anchored = os.path.join(os.path.dirname(layer.realPath), outer)
+    try:
+        rebased = os.path.relpath(anchored, dst_dir).replace("\\", "/")
+        if not rebased.startswith("../"):
+            rebased = "./" + rebased
+    except ValueError:
+        # Different drives on Windows: no relative path exists.
+        rebased = anchored.replace("\\", "/")
+    return rebased + marker + format_args
+
+
+def _rebased_asset_value(value, attr, dst_dir: str):
+    """Rewrite asset paths that depend on the probe layer's location so they
+    still resolve from dst_dir: the topology layer lives beside the output, not
+    beside the probe frame."""
+    authoring = next((s.layer for s in attr.GetPropertyStack() if s.HasDefaultValue()), None)
 
     def rebase(asset):
-        path = asset.path
-        if (authoring is None or not path or os.path.isabs(path)
-                or _URI_SCHEME_RE.match(path)):
+        if authoring is None:
             return asset
-        anchored = resolver.CreateIdentifier(path, Ar.ResolvedPath(authoring.realPath))
-        # Compared with the unanchored identifier, as SdfAnchorAssetPaths does,
-        # so a merely normalized search path is not mistaken for an anchored one.
-        if anchored == resolver.CreateIdentifier(path):
-            return asset
-        try:
-            rel = os.path.relpath(anchored, dst_dir).replace("\\", "/")
-        except ValueError:
-            # Different drives on Windows: no relative path exists.
-            return Sdf.AssetPath(anchored.replace("\\", "/"))
-        return Sdf.AssetPath(rel if rel.startswith("../") else "./" + rel)
+        path = rebase_asset_path(asset.path, authoring, dst_dir)
+        return asset if path == asset.path else Sdf.AssetPath(path)
 
     if isinstance(value, Sdf.AssetPath):
         return rebase(value)
@@ -466,6 +511,7 @@ def stitch_clips(
 
     if fps is not None:
         _validate_fps(fps, "fps")
+    check_frame_template(filepath_template, range(frame_range[0], frame_range[1] + 1), StitchClipsError)
 
     out_dir, topology_path, manifest_path, reserved = reserve_clip_outputs(
         output_path, gen_topology, gen_manifest, StitchClipsError
@@ -554,6 +600,11 @@ def stitch_clips(
 
         stage.SetTimeCodesPerSecond(fps)
         stage.SetFramesPerSecond(fps)
+        # Root layer metadata does not compose from sublayers or clips.
+        if probe_stage.HasAuthoredMetadata(UsdGeom.Tokens.upAxis):
+            UsdGeom.SetStageUpAxis(stage, UsdGeom.GetStageUpAxis(probe_stage))
+        if UsdGeom.StageHasAuthoredMetersPerUnit(probe_stage):
+            UsdGeom.SetStageMetersPerUnit(stage, UsdGeom.GetStageMetersPerUnit(probe_stage))
 
         # --- 9. Ensure root prim exists ---
         root_prim = stage.DefinePrim(primpath)

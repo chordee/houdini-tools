@@ -19,16 +19,18 @@ from bgeo_reader import (
     parse_header,
     parse_inspect,
 )
-from blosc_io import BloscDecompressError, read_first_chunk
+from blosc_io import BgeoStream, BloscDecompressError
+from tool_policy import CREATES, READS, usd_exclusive
 
 _BGEO_FRAME_RE = re.compile(r"^(.*)\.(\d+)\.bgeo\.sc$", re.IGNORECASE)
 
 
 def register(mcp: MCPServer) -> None:
-    mcp.tool()(bgeo_read_header)
-    mcp.tool()(bgeo_list_sequence)
-    mcp.tool()(bgeo_stitch_usd_clips)
-    mcp.tool()(bgeo_inspect)
+    read = mcp.tool(annotations=READS)
+    read(bgeo_read_header)
+    read(bgeo_list_sequence)
+    mcp.tool(annotations=CREATES)(usd_exclusive(bgeo_stitch_usd_clips))
+    read(bgeo_inspect)
 
 
 def _header_to_dict(h: BgeoHeader, path: str) -> dict:
@@ -41,19 +43,18 @@ def _header_to_dict(h: BgeoHeader, path: str) -> dict:
 
 
 def bgeo_read_header(
-    path: Annotated[str, Field(min_length=1, description="Absolute path to a .bgeo.sc file")],
+    path: Annotated[str, Field(min_length=1, description="Absolute path to a .bgeo.sc or uncompressed .bgeo file")],
 ) -> dict:
     """Read metadata from a Houdini .bgeo.sc geometry cache file without loading the full geometry. Returns point/prim counts."""
     try:
-        raw = read_first_chunk(path)
-        header = parse_header(raw)
-        return _header_to_dict(header, path)
+        with BgeoStream(path) as data:
+            return _header_to_dict(parse_header(data), path)
     except FileNotFoundError as e:
         raise MCPError(types.INVALID_PARAMS, f"file not found: {path}") from e
     except InvalidMagicError as e:
         raise MCPError(types.INVALID_PARAMS, "invalid bgeo magic") from e
     except BloscDecompressError as e:
-        raise MCPError(types.INVALID_PARAMS, "blosc decompression failed") from e
+        raise MCPError(types.INVALID_PARAMS, f"blosc decompression failed: {e}") from e
     except ParseError as e:
         raise MCPError(types.INVALID_PARAMS, f"bgeo parse error: {e}") from e
 
@@ -114,14 +115,14 @@ def bgeo_stitch_usd_clips(
     scene_range: Annotated[tuple[int, int] | None, Field(description="Scene timeline range [start, end]. Defaults to frame_range.")] = None,
     loop: Annotated[bool, Field(description="Loop file frames to fill scene_range. Default: false")] = False,
     clip_set: Annotated[str, Field(description='USD Clip Set name. Default: "default"')] = "default",
-    strict: Annotated[bool, Field(description="Abort if any source file is missing. Default: false")] = False,
+    strict: Annotated[bool, Field(description="Abort if any source file is missing or cannot be used. Default: false")] = False,
     gen_topology: Annotated[bool, Field(description="Auto-generate topology.usd from bgeo prim paths. Default: true")] = True,
-    gen_manifest: Annotated[bool, Field(description="Auto-generate manifest.usd from bgeo point attributes. Default: true")] = True,
+    gen_manifest: Annotated[bool, Field(description="Auto-generate manifest.usd from bgeo attributes. Default: true")] = True,
     probe_frame: Annotated[int | None, Field(description="Frame number to use as probe for topology/manifest. Defaults to first frame.")] = None,
     probe_file: Annotated[str | None, Field(description="Absolute path to a specific .bgeo.sc to use as probe. Overrides probe_frame.")] = None,
     fps: Annotated[float, Field(gt=0, allow_inf_nan=False, description="Output stage FPS. Default: 24")] = 24.0,
 ) -> dict:
-    """Stitch per-frame .bgeo.sc cache files into a USD Value Clips stage. Reads usdconfigpathprefix and usdconfigsampleframe detail attributes from the .bgeo.sc files to auto-configure primpath and frame mapping. The output USD file references the original .bgeo.sc files as clip assets — a Houdini environment (or bgeo USD plugin) is required to load the geometry."""
+    """Stitch per-frame .bgeo.sc cache files into a USD Value Clips stage. Reads usdconfigpathprefix and usdconfigsampleframe detail attributes from the .bgeo.sc files to auto-configure primpath and frame mapping. The output USD file references the original .bgeo.sc files as clip assets — a Houdini environment (or bgeo USD plugin) is required to load the geometry. Every cache needs a usdconfigsampleframe string detail attribute (USD Configure SOP, Sample Frame), because Houdini gives a cache without one no time samples. Generated topology covers polygon meshes and points without primitives. Tell the user about anything listed in missing_files, unusable_files, unsupported_geometry or unsupported_options."""
     try:
         return stitch_bgeo_clips(
             filepath_template=filepath_template,
@@ -145,12 +146,12 @@ def bgeo_stitch_usd_clips(
 
 
 def bgeo_inspect(
-    path: Annotated[str, Field(min_length=1, description="Absolute path to a .bgeo.sc file")],
+    path: Annotated[str, Field(min_length=1, description="Absolute path to a .bgeo.sc or uncompressed .bgeo file")],
 ) -> dict:
-    """Inspect a Houdini .bgeo.sc geometry cache file and return rich metadata without loading the full geometry. Returns point/prim/vertex counts, all attribute definitions (name, size, storage, values) for all four scopes (point, prim, vertex, detail), primitive types, prim paths, and file info (software, date, timetocook, attribute_summary). Reads only the first Blosc chunk — fast even for multi-GB files. When that chunk ends before the file header does, 'complete' is false and 'incomplete_reason' says so: attributes then listed with size and storage null were taken from attribute_summary, and prim types and paths may be partial."""
+    """Inspect a Houdini .bgeo.sc geometry cache file and return rich metadata without loading the full geometry. Returns point/prim/vertex counts, all attribute definitions (name, size, storage, values) for all four scopes (point, prim, vertex, detail), primitive types, prim paths, and file info (software, date, timetocook, attribute_summary). Point data is skipped, so it is fast even for multi-GB files. When the file could not be walked to its end, 'complete' is false and 'incomplete_reason' says why: attributes then listed with size and storage null were taken from attribute_summary, and prim types and paths may be partial."""
     try:
-        raw = read_first_chunk(path)
-        result = parse_inspect(raw)
+        with BgeoStream(path) as data:
+            result = parse_inspect(data)
         result["path"] = path
         return result
     except FileNotFoundError as e:
@@ -158,6 +159,6 @@ def bgeo_inspect(
     except InvalidMagicError as e:
         raise MCPError(types.INVALID_PARAMS, "invalid bgeo magic") from e
     except BloscDecompressError as e:
-        raise MCPError(types.INVALID_PARAMS, "blosc decompression failed") from e
+        raise MCPError(types.INVALID_PARAMS, f"blosc decompression failed: {e}") from e
     except ParseError as e:
         raise MCPError(types.INVALID_PARAMS, f"bgeo parse error: {e}") from e

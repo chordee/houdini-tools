@@ -1,0 +1,30 @@
+{
+ "houdini_version": "22.0.508",
+ "prims": {
+  "/Geo": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  }
+ }
+}

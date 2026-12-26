@@ -180,25 +180,25 @@ def test_asset_path_containing_at_sign_survives(tmp_path):
 
 
 def test_nested_primpath_carries_the_clips_itself(tmp_path):
-    """Clips on the top prim with primPath set deeper map /grid/x in the stage
-    to /grid/test/x in the clip; the namespaces only line up when the clips
+    """Clips on the top prim with primPath set deeper map /ROOT/x in the stage
+    to /ROOT/grid/x in the clip; the namespaces only line up when the clips
     sit on the primpath prim."""
     output_path = tmp_path / "out.usda"
 
     stitch_bgeo_clips(
-        filepath_template=str(BGEO_SEQ_DIR / "plain.$F.bgeo.sc"),
+        filepath_template=str(BGEO_SEQ_DIR / "configured.$F.bgeo.sc"),
         output_path=str(output_path),
-        frame_range=(1, 2),
-        primpath="/grid/test",
+        frame_range=(2, 3),
+        primpath="/ROOT/grid",
         gen_topology=False,
         gen_manifest=False,
     )
 
     layer = Sdf.Layer.FindOrOpen(str(output_path))
-    assert not layer.GetPrimAtPath("/grid").HasInfo("clips")
-    clips = layer.GetPrimAtPath("/grid/test").GetInfo("clips")["default"]
-    assert clips["primPath"] == "/grid/test"
-    assert layer.defaultPrim == "grid"
+    assert not layer.GetPrimAtPath("/ROOT").HasInfo("clips")
+    clips = layer.GetPrimAtPath("/ROOT/grid").GetInfo("clips")["default"]
+    assert clips["primPath"] == "/ROOT/grid"
+    assert layer.defaultPrim == "ROOT"
 
 
 def test_explicit_probe_frame_uses_the_scanned_sample_frame(tmp_path):

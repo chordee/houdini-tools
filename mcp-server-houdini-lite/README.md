@@ -13,6 +13,14 @@ uv sync --group dev
 uv run pytest
 ```
 
+What the bgeo stitcher writes has to match Houdini's own bgeo USD plugin, which only runs inside Houdini. With an installation at hand, compare the two value by value:
+
+```bash
+hython tests/verify_houdini_clips.py
+```
+
+`--write-fixtures` regenerates the recorded plugin output that `tests/test_bgeo_usd_mapping.py` checks without Houdini.
+
 ---
 
 ## Tools
@@ -27,7 +35,7 @@ Reads point and primitive counts from a single `.bgeo.sc` file.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `path` | string | Absolute path to a `.bgeo.sc` file |
+| `path` | string | Absolute path to a `.bgeo.sc` or uncompressed `.bgeo` file |
 
 **Output** (JSON)
 
@@ -47,21 +55,21 @@ Reads point and primitive counts from a single `.bgeo.sc` file.
 #### `bgeo_inspect`
 
 Reads rich metadata from a single `.bgeo.sc` file without loading geometry.
-Reads only the first Blosc chunk — fast even for multi-GB files.
+Point data is skipped and only the Blosc chunks around it are decompressed, so it is fast even for multi-GB files.
 
 **Input**
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `path` | string | Absolute path to a `.bgeo.sc` file |
+| `path` | string | Absolute path to a `.bgeo.sc` or uncompressed `.bgeo` file |
 
 **Output** (JSON)
 
 ```json
 {
   "path": "/cache/sim.1001.bgeo.sc",
-  "complete": false,
-  "incomplete_reason": "parsing stopped before the end of the file header (...); only the first Blosc chunk is read, so a large cache can end mid-header",
+  "complete": true,
+  "incomplete_reason": null,
   "fileversion": "21.0.512",
   "npoints": 7954138,
   "nprims": 0,
@@ -91,9 +99,9 @@ Reads only the first Blosc chunk — fast even for multi-GB files.
 }
 ```
 
-`values` is a `list[str]` for string-type attributes; `null` for numeric types (binary data is not in the first chunk). A string attribute reports `storage: "string"`; the file itself stores it as an `int32` index table.
+`values` is a `list[str]` for string-type attributes; `null` for numeric types, whose data is skipped. A string attribute reports `storage: "string"`; the file itself stores it as an `int32` index table.
 
-`complete` says whether the whole file header was parsed. It is `false` when binary point data fills the first Blosc chunk before all attribute definitions are written (typical in large particle caches); `incomplete_reason` then says where parsing stopped. Counts come before the attributes and stay exact. Entries with `size` and `storage` both `null` were recovered from `info.attribute_summary`, and `prim_types` / `prim_paths` may be partial.
+`complete` says whether the whole file was walked. It is `false` for a cache with too many packed primitives to read them all, for one that is damaged, and for the classic V5 format; `incomplete_reason` says which. Counts come before the attributes and stay exact. Entries with `size` and `storage` both `null` were recovered from `info.attribute_summary`, and `prim_types` / `prim_paths` may be partial. A `.bgeo.sc` cut short, for example by a full disk, is an error.
 
 ---
 
@@ -182,7 +190,7 @@ Stitches a numbered `.vdb` sequence into a single USD file containing a `UsdVol.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `filepath_template` | string | yes | Per-frame template; supports `{frame:04d}` or `$F4` format |
+| `filepath_template` | string | yes | Per-frame template; supports `{frame:04d}` or `$F4` format. One without a frame token is rejected when the range has more than one frame |
 | `output_path` | string | yes | Absolute output path (`.usd` / `.usda` / `.usdc`). Must not already exist. |
 | `frame_range` | `[int, int]` | yes | `[start, end]` frame range (inclusive) |
 | `volume_name` | string | yes | Name of the `UsdVol.Volume` prim (single path segment) |
@@ -287,6 +295,10 @@ Reads **all standard layer-level metadata** from a single USD layer without comp
 Updates layer-level metadata on a USD layer. **Only fields present in `metadata` are touched**; unmentioned fields are left as-is. A field value of `null` clears the field back to its unauthored state. Dict-valued fields (`customLayerData` / `expressionVariables`) are **fully replaced** — to merge, read first and pass the merged dict. **This tool writes files to disk.**
 
 By default the file is saved in-place. Pass `output_path` to export to a new file instead (source is not touched, and the extension determines format — so this can also convert `.usda` ↔ `.usdc`).
+
+Paths in the layer are relative to where it is saved, so exporting to another directory rewrites them to keep naming the same files: sublayers, references, payloads, Value Clips and asset attributes. `rebased_path_count` and `rebased_paths` (`{old: new}`, the first 50) report what changed. Absolute paths, resolver URIs, variable expressions and search paths found elsewhere are left alone. The sublayer tools do the same when given an `output_path`, except for the strings you pass them, which are stored as given.
+
+**`customLayerData` value types**: `string`, `bool`, `number`, a nested dict, or a list holding only strings, only booleans or only numbers. A `null` inside a dict, a mixed list and a list of lists have no USD equivalent and are rejected before the file is touched.
 
 **`expressionVariables` value-type restriction**: only `string`, `bool`, `int`, or homogeneous list of those. `float`, nested `dict`, and mixed lists are rejected (per OpenUSD Variable Expressions spec).
 
@@ -403,6 +415,8 @@ Reads the fully composed prim hierarchy, resolving all references and sublayers.
 }
 ```
 
+Instances of one asset share their contents. These are listed once, under the first instance; every other instance is a single entry with `"contents_listed_under": "/path/of/the/first"`. `usd_read_cameras`, `usd_read_asset_paths` and `usd_read_render_settings` look inside instances the same way and report what they find there once.
+
 ---
 
 #### `usd_read_composition_arcs`
@@ -471,7 +485,7 @@ Finds all Camera prims in a fully composed USD scene and reads their lens and pr
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `path` | string | Absolute path to a USD file |
-| `frame` | number | Time code for time-sampled attributes (omit for static/default value) |
+| `frame` | number | Time code for time-sampled attributes. Omit for the static/default value, or the first sample of an attribute that has nothing but samples |
 | `limit` | integer | Max cameras to return (default: 200). `total_camera_count` and `truncated` report what was cut |
 
 **Output** (JSON)
@@ -497,11 +511,14 @@ Finds all Camera prims in a fully composed USD scene and reads their lens and pr
       "f_stop": 0.0,
       "focus_distance": 5.0,
       "shutter_open": -0.25,
-      "shutter_close": 0.25
+      "shutter_close": 0.25,
+      "frames_used": {}
     }
   ]
 }
 ```
+
+`frames_used` maps each field that was read at its first time sample, because no `frame` was given and it has no static value, to that frame: `{"focal_length": 1001.0}`. Pass `frame` to read an animated camera anywhere else.
 
 ---
 
@@ -781,7 +798,7 @@ product.GetResolutionAttr().HasAuthoredValue()  # False
 settings.GetResolutionAttr().Get()         # (1920, 1080)  -- what actually renders
 ```
 
-A number that looks like a real setting and is not one. Each attribute therefore reports `authored`, `inherited` or `fallback`.
+A number that looks like a real setting and is not one. Each attribute therefore reports `authored`, `inherited` or `fallback`. One that has nothing but time samples reports its first, with the frame in `frame_used`.
 
 **Input**
 
@@ -855,7 +872,7 @@ Array values are reported as `{"_array_total": n, "_truncated": bool, "values": 
 
 Replaces multiple anchor asset paths (sublayers, references, payloads) in a single USD layer file in one operation. **Edits the file in-place.** Use `usd_read_composition_arcs` first to inspect existing anchor strings.
 
-The `replacements` map is applied as-is — the tool performs a pure string substitution. Whether the new paths are absolute or relative (and relative to what) is entirely up to the caller.
+The `replacements` map is applied as-is — the tool performs a pure string substitution, all of it at once, so `{"a.usd": "b.usd", "b.usd": "a.usd"}` swaps two paths. A map that would list one sublayer twice is rejected. Whether the new paths are absolute or relative (and relative to what) is entirely up to the caller.
 
 **Input**
 
@@ -1004,7 +1021,7 @@ Stitches per-frame USD cache files into a single USD Value Clips stage. Automati
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `filepath_template` | string | yes | Per-frame path template. Supports `{frame:04d}` or `$F4` format |
+| `filepath_template` | string | yes | Per-frame path template. Supports `{frame:04d}` or `$F4` format. A template without a frame token is rejected when the range has more than one frame |
 | `primpath` | string | yes | Target prim path on the output stage, e.g. `/Geometry` |
 | `output_path` | string | yes | Absolute output path (`.usd` / `.usda` / `.usdc`). Must not already exist — nor may `<stem>.topology` / `<stem>.manifest`, each checked only when `gen_topology` / `gen_manifest` is enabled. |
 | `frame_range` | [int, int] | yes | Source file frame range `[start, end]` (inclusive) |
@@ -1054,31 +1071,40 @@ Stitches per-frame `.bgeo.sc` cache files into a USD Value Clips stage. The clip
 
 Automatically reads `usdconfigpathprefix` and `usdconfigsampleframe` detail attributes embedded in the `.bgeo.sc` files to configure the primpath and frame mapping without requiring the user to specify them.
 
+**Every cache needs a string detail attribute `usdconfigsampleframe`**, which the USD Configure SOP writes with *Sample Frame* set to `$F`. Without it Houdini's plugin gives the file no time samples, and Value Clips read nothing else, so such caches are rejected. A value that is not a whole number only rules out auto-detection: pass a `frame_range` that covers only those files.
+
 When `frame_range` is omitted, only filenames matching `filepath_template` are scanned. The scanned file paths are preserved even when `usdconfigsampleframe` differs from the frame number in the filename. If two matching files declare the same `usdconfigsampleframe`, the operation is rejected instead of choosing one silently.
 
-A scan that finds nothing reports which of the four causes applies — the directory holds no `.bgeo.sc` at all; it holds some but none match `filepath_template`, which the message quotes; every matching file failed to parse, with the per-file reason in the warnings above the error; or matching files parsed but carry no `usdconfigsampleframe`. The template case means the template and the filenames disagree; only the last two are a reason to look at the caches themselves.
+A scan that finds nothing reports which of the four causes applies — the directory holds no `.bgeo.sc` at all; it holds some but none match `filepath_template`, which the message quotes; every matching file failed to parse, with the reason for the first; or matching files parsed but carry no usable `usdconfigsampleframe`. The template case means the template and the filenames disagree; only the last two are a reason to look at the caches themselves. When some files are usable and others are not, the rest are stitched and `unusable_files` lists the others.
 
-**Mesh prim path resolution**
+With an explicit `frame_range` every frame stays in the clips, as a missing file does, and `unusable_files` lists those that cannot be read or have no `usdconfigsampleframe`: their frames show nothing. `strict` rejects unusable files either way.
 
-| Probe bgeo has `path` primitive attribute? | Resulting Mesh prim(s) |
+**Prim paths and attributes**
+
+The generated layers declare what Houdini's plugin will read from the cache, because clips supply values only where the names match.
+
+| Cache | Prims |
 |---|---|
-| yes | One Mesh per unique value (e.g. `/Geo/TEST_PRIM`) |
-| no  | A single Mesh at `<primpath>/mesh_0` |
+| polygons with a `path` or `name` primitive attribute | One Mesh per value. Each polygon uses its `path`, or its `name` when `path` is empty, and the attributes named in `usdconfigpathattr` replace both |
+| polygons without either, or where both are empty | A Mesh at `<usdconfigpathprefix>/mesh_0` |
+| points and no primitives | The same rules on the point attributes, giving Points prims and `points_0` |
 
-When `path` is present, every value must be an absolute USD path **and** a descendant of `primpath`. Otherwise the tool raises `BgeoClipsError` — clip samples would not reach the Mesh, so the misconfiguration is surfaced instead of producing a broken stage. `primpath` itself (whether passed explicitly or auto-detected from `usdconfigpathprefix`) must also be an absolute path, and `fps` must be finite and positive.
+A relative value is placed under `usdconfigpathprefix` (`/Geometry` when the cache has none, the root when it is not a valid prim path, such as `/Geo/`), and characters USD does not allow become `_`. Parts that end up with the same path, such as `a-b` and `a_b`, or polygons and curves with one `path`, are numbered `a_b_0`, `a_b_1`. Attributes follow the plugin as well: `Cd` becomes `primvars:displayColor`, `v` becomes `velocities`, `pscale` on points becomes `widths`, and anything without a USD name becomes `primvars:<name>`.
+
+Every stitched prim must be `primpath` or a descendant of it. Otherwise the tool raises `BgeoClipsError`: clip samples would not reach it, so the mismatch is surfaced instead of producing a broken stage. `primpath` itself (whether passed explicitly or auto-detected from `usdconfigpathprefix`) must also be an absolute path, and `fps` must be finite and positive.
 
 **Input**
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `filepath_template` | string | yes | Per-frame path template. Supports `{frame:04d}` or `$F4` format |
+| `filepath_template` | string | yes | Per-frame path template. Supports `{frame:04d}` or `$F4` format. A template without a frame token is rejected when the range has more than one frame |
 | `output_path` | string | yes | Absolute output path (`.usd` / `.usda` / `.usdc`). Must not already exist — nor may `<stem>.topology` / `<stem>.manifest`, each checked only when `gen_topology` / `gen_manifest` is enabled. |
 | `frame_range` | [int, int] | no | Source file frame range `[start, end]`. Auto-detected from `usdconfigsampleframe` if omitted |
 | `primpath` | string | no | Prim path on the output stage. Auto-detected from `usdconfigpathprefix` if omitted |
 | `scene_range` | [int, int] | no | Scene timeline range (defaults to `frame_range`) |
 | `loop` | boolean | no | Loop file frames to fill `scene_range`. When both ranges are omitted, the scanned timeline is preserved and `loop` has no effect (default: `false`) |
 | `clip_set` | string | no | USD Clip Set name (default: `"default"`) |
-| `strict` | boolean | no | Abort if any source file is missing (default: `false`) |
+| `strict` | boolean | no | Abort if any source file is missing or unusable (default: `false`) |
 | `gen_topology` | boolean | no | Auto-generate `*.topology.usd` (default: `true`) |
 | `gen_manifest` | boolean | no | Auto-generate `*.manifest.usd` (default: `true`) |
 | `probe_frame` | integer | no | Frame used to build topology/manifest (default: first frame) |
@@ -1099,9 +1125,16 @@ When `path` is present, every value must be an absolute USD path **and** a desce
   "frame_range": [1001, 1100],
   "scene_range": [1001, 1100],
   "frame_count": 100,
-  "missing_files": []
+  "missing_files": [],
+  "unusable_files": [
+    { "path": "/cache/sim.1057.bgeo.sc", "reason": "could not read ...: file is truncated: ..." }
+  ],
+  "unsupported_geometry": [],
+  "unsupported_options": []
 }
 ```
+
+`unsupported_geometry` lists what the probe frame holds that the generated topology leaves out: primitive types such as `PolygonCurve` or `PackedGeometry`, and `loose points` next to primitives. Loose points are reported only when there are more points than vertices, which proves that some exist. A cache with nothing but unsupported primitives is rejected; for those, stitch with `gen_topology: false` and `gen_manifest: false` and sublayer a topology of your own. `unsupported_options` names the `usdconfig*` attributes in the cache that change what Houdini reads and are not taken into account.
 
 ---
 
@@ -1135,13 +1168,9 @@ Treat `is_error: true` and a JSON-RPC error as equally fatal. Do not infer from 
 
 ## Known Limitations — `bgeo_stitch_usd_clips`
 
-Surfaced by a USD + Houdini code review on 2026-05-15. Tracked here until a future pass.
-
-- **Multi-segment `primpath` mis-resolves clip samples.** When `primpath` has more than one segment (e.g. `/Asset/Geo`), the main USD anchors the clips dictionary on the top prim (`/Asset`) but `primPath` inside the dict points at the full path (`/Asset/Geo`). USD value-clip resolution remaps descendants relative to the anchor, so a Mesh at `/Asset/Geo/mesh_0` gets looked up as `/Asset/Geo/Geo/mesh_0` in the clip file — wrong. Single-segment `primpath` (`/Geometry`, `/Geo`) works correctly. Workaround: keep `primpath` single-segment for now.
-- **Mesh fallback name is hard-coded `mesh_0`.** Houdini's bgeo USD file format plugin synthesizes the fallback prim name from the SOP primitive type (`mesh_0` for polys, `points_0` for points, `sphere_0` for spheres, …). Mixed or non-poly caches without a `path` primitive attribute may not align with what the plugin produces at runtime.
-- **`Cd → primvars:displayColor` type mismatch.** Authored as `Float3[]`, but the runtime plugin emits `Color3f[]`. Topology / manifest typeName won't match the clip's authored typeName for this attribute; renderers usually tolerate this but `usdchecker` may warn.
-- **`path` mismatch is a stitcher-policy error, not a Houdini-malformed-data error.** Houdini's SOP Import LOP accepts absolute `path` values that don't share `usdconfigpathprefix` — the prefix is only applied to relative paths. This stitcher rejects that case because the resulting clip stage would be broken, but the error message describes the bgeo as "inconsistent USD configuration", which is stronger than reality.
-- **`usdconfigsampleframe` parsing depends on the BJSON reader exposing int-stored values via the `strings` field.** Future Houdini versions may store this attribute as a native int with no string fallback, in which case `int(strings[0])` would `IndexError` and `_scan_directory` would skip the file with a warning. The parser should accept both storage forms.
+- **Prims come from the probe frame only.** A prim or attribute that first appears in a later frame is not declared and does not show. Pass a `probe_frame` that has everything.
+- **Polygon meshes and points only.** Curves, tetrahedra, packed primitives, volumes and quadrics are reported in `unsupported_geometry`, not stitched.
+- **Two rare name clashes are numbered differently from Houdini**, and the polygons involved show nothing: polygons with the same `path` or `name` as loose points, and polygons whose name only equals that of several quadrics or packed primitives after `_` is filled in (`a_b` next to spheres named `a-b`).
 - **Topology layer authors typeless ancestor prims.** `DefinePrim("/Geo/mesh_0", "Mesh")` creates `/Geo` as `def "Geo"` (no specifier). The main USD layer defines it as `def Xform "Geo"`, so composed typeName is correct — but `usdchecker` may flag the typeless declaration in the topology layer alone.
 
 ---
@@ -1151,6 +1180,7 @@ Surfaced by a USD + Houdini code review on 2026-05-15. Tracked here until a futu
 | Format | Magic | Houdini version |
 |--------|-------|-----------------|
 | Binary JSON (BJSON) inside scf1 container | `scf1` + `\x7fNSJ` | 18+ |
+| Binary JSON, uncompressed `.bgeo` | `\x7fNSJ` | 18+ |
 | Classic V5 binary | `Bgeo` | older |
 
 ---
@@ -1183,6 +1213,7 @@ Add the following to your `claude_desktop_config.json`:
       "command": "uv",
       "args": [
         "run",
+        "--no-dev",
         "--directory",
         "/path/to/mcp-server-houdini-lite",
         "server.py"

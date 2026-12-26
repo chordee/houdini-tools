@@ -11,9 +11,12 @@ Public entry points:
   read_bgeo_clip_metadata()  — USD clip configuration for stitch workflow
 """
 
+import array
 import re
 import struct
 from dataclasses import dataclass
+from itertools import chain, repeat
+from typing import NamedTuple
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -30,6 +33,10 @@ class ParseError(Exception):
     pass
 
 
+class _BudgetSpent(Exception):
+    """The reader has read as many values as it was allowed to."""
+
+
 @dataclass
 class BgeoHeader:
     version: int
@@ -37,9 +44,26 @@ class BgeoHeader:
     nprims: int
 
 
-# ── Public entry point ────────────────────────────────────────────────────────
+class BgeoAttrib(NamedTuple):
+    """One attribute definition from a cache header.
 
-def parse_header(data: bytes) -> BgeoHeader:
+    kind is the file's attribute type: "numeric", "string", "arraydata",
+    "stringarray" or "dict". role is the numeric type info ("point", "vector",
+    "color", ...), None when the attribute carries none.
+    """
+    name: str
+    size: int
+    storage: str
+    kind: str = "numeric"
+    role: str | None = None
+
+
+# ── Public entry point ────────────────────────────────────────────────────────
+#
+# Every parser takes the uncompressed cache from its first byte: plain bytes, or
+# a blosc_io.BgeoStream, which decompresses only what is read.
+
+def parse_header(data) -> BgeoHeader:
     """
     Auto-detect format and parse the bgeo/BJSON geometry cache header.
     Returns only reliable metadata (point/prim counts).
@@ -50,9 +74,9 @@ def parse_header(data: bytes) -> BgeoHeader:
     if data[:4] == BJSON_MAGIC:
         return _parse_bjson(data)
 
-    magic = struct.unpack_from(">I", data, 0)[0]
+    magic = struct.unpack(">I", data[:4])[0]
     if magic == _V5_MAGIC:
-        return _parse_v5_binary(data)
+        return _parse_v5_binary(data[:41])
 
     raise InvalidMagicError(f"unknown format magic: {data[:4].hex()}")
 
@@ -64,10 +88,12 @@ def parse_header(data: bytes) -> BgeoHeader:
 class _UniformArray:
     """A numeric or boolean uniform array, skipped rather than decoded."""
 
-    __slots__ = ("count",)
+    __slots__ = ("count", "kind", "start")
 
-    def __init__(self, count: int):
+    def __init__(self, count: int, kind: int, start: int):
         self.count = count
+        self.kind = kind
+        self.start = start
 
     def __repr__(self) -> str:
         return f"<array:{self.count}>"
@@ -107,20 +133,27 @@ class _BJsonReader:
     reading on after a desync yields plausible garbage.
     """
 
-    def __init__(self, data: bytes, pos: int = 0):
+    def __init__(self, data, pos: int = 0):
         self.data = data
+        self.size = len(data)
         self.pos = pos
         self.strtab: dict[int, str] = {}
+        self.budget: int | None = None  # values left to read, None for no limit
+
+    def _skip(self, n: int) -> None:
+        if self.pos + n > self.size:
+            raise ParseError(f"data ends at byte {self.size}, needed {n} more at {self.pos}")
+        self.pos += n
 
     def _take(self, n: int) -> bytes:
-        if n < 0 or self.pos + n > len(self.data):
-            raise ParseError(f"data ends at byte {len(self.data)}, needed {n} more at {self.pos}")
-        chunk = self.data[self.pos: self.pos + n]
-        self.pos += n
-        return chunk
+        start = self.pos
+        self._skip(n)
+        return self.data[start: start + n]
 
     def _b(self) -> int:
-        return self._take(1)[0]
+        byte = self._peek()
+        self.pos += 1
+        return byte
 
     def _len(self) -> int:
         first = self._b()
@@ -135,8 +168,8 @@ class _BJsonReader:
         return self._take(self._len()).decode("utf-8", errors="replace")
 
     def _peek(self) -> int:
-        if self.pos >= len(self.data):
-            raise ParseError(f"data ends at byte {len(self.data)}")
+        if self.pos >= self.size:
+            raise ParseError(f"data ends at byte {self.size}")
         return self.data[self.pos]
 
     def read(self):
@@ -153,6 +186,10 @@ class _BJsonReader:
                 return self._value(b)
 
     def _value(self, b: int):
+        if self.budget is not None:
+            self.budget -= 1
+            if self.budget < 0:
+                raise _BudgetSpent
         if b == _JID_TOKENREF:
             sid = self._len()
             if sid not in self.strtab:
@@ -204,6 +241,11 @@ class _BJsonReader:
             else:
                 return b
 
+    def enter_array(self) -> None:
+        if self._peek_value() != _JID_ARRAY_BEGIN:
+            raise ParseError(f"expected an array at byte {self.pos}")
+        self.pos += 1
+
     def _uniform_array(self):
         kind = self._b()
         count = self._len()
@@ -217,31 +259,46 @@ class _BJsonReader:
                     raise ParseError(f"reference to undefined token {sid}")
                 out.append(self.strtab[sid])
             return out
+        start = self.pos
         if kind == 0x10:
             # Booleans are packed 32 to a word.
-            self._take(((count + 31) // 32) * 4)
-            return _UniformArray(count)
+            self._skip(((count + 31) // 32) * 4)
+            return _UniformArray(count, kind, start)
         if kind in _SCALAR:
-            self._take(count * struct.calcsize(_SCALAR[kind]))
-            return _UniformArray(count)
+            self._skip(count * struct.calcsize(_SCALAR[kind]))
+            return _UniformArray(count, kind, start)
         raise ParseError(f"uniform array of unsupported type {kind:#x}")
 
 
-def _parse_bjson(data: bytes) -> BgeoHeader:
+def _open_bjson(data) -> _BJsonReader:
+    """A reader placed at the first key of the file's top-level array."""
     pos = 4
-    if pos < len(data) and data[pos] == ord('b'): pos += 1
-    if pos >= len(data) or data[pos] != ord('['): raise ParseError("expected '['")
-    pos += 1
-    reader = _BJsonReader(data, pos)
-    npoints = nprims = 0
-    try:
-        while reader._peek_value() != _JID_ARRAY_END:
-            key = reader.read()
-            val = reader.read()
-            if key == "pointcount": npoints = int(val)
-            elif key == "primitivecount": nprims = int(val)
-    except (ParseError, struct.error): pass
-    return BgeoHeader(version=-1, npoints=npoints, nprims=nprims)
+    if data[pos: pos + 1] == b"b":
+        pos += 1
+    if data[pos: pos + 1] != b"[":
+        raise ParseError("expected '['")
+    return _BJsonReader(data, pos + 1)
+
+
+def _element_count(key: str, value) -> int:
+    if not isinstance(value, int):
+        raise ParseError(f"{key} is not a number: {value!r}")
+    return value
+
+
+def _parse_bjson(data) -> BgeoHeader:
+    reader = _open_bjson(data)
+    counts: dict[str, int] = {}
+    while len(counts) < 2 and reader._peek_value() != _JID_ARRAY_END:
+        key = reader.read()
+        val = reader.read()
+        if key in ("pointcount", "primitivecount"):
+            counts[key] = _element_count(key, val)
+    return BgeoHeader(
+        version=-1,
+        npoints=counts.get("pointcount", 0),
+        nprims=counts.get("primitivecount", 0),
+    )
 
 
 _SUMMARY_SCOPE_MAP = {
@@ -271,120 +328,271 @@ def _parse_attribute_summary(summary: str) -> dict[str, list[str]]:
     return result
 
 
-def _extract_attr_entry(entry) -> tuple:
-    """Extract (name, size, storage, strings) from a BJSON attribute entry list."""
+def _pairs(items) -> dict:
+    """The [key, value, key, value, ...] lists BJSON uses for small records."""
+    if not isinstance(items, list):
+        return {}
+    return {k: v for k, v in zip(items[::2], items[1::2]) if isinstance(k, str)}
+
+
+def _extract_attr_entry(entry) -> tuple[BgeoAttrib, list | None, object] | None:
+    """Extract (attribute, string table, stored values) from an attribute entry."""
     if not isinstance(entry, list) or len(entry) < 2:
-        return None, None, None, None
-    meta, attr_data = entry[0], entry[1]
-    if not isinstance(meta, list):
-        return None, None, None, None
-    try:
-        name = meta[meta.index("name") + 1]
-    except (ValueError, IndexError):
-        return None, None, None, None
-    size = storage = strings = None
-    if isinstance(attr_data, list):
-        try: size = attr_data[attr_data.index("size") + 1]
-        except (ValueError, IndexError): pass
-        try: storage = attr_data[attr_data.index("storage") + 1]
-        except (ValueError, IndexError): pass
-        try: strings = attr_data[attr_data.index("strings") + 1]
-        except (ValueError, IndexError): pass
+        return None
+    meta, data = _pairs(entry[0]), _pairs(entry[1])
+    if "name" not in meta:
+        return None
+    kind = meta.get("type", "numeric")
+    options = meta.get("options")
+    role = options.get("type", {}).get("value") if isinstance(options, dict) else None
     # A string attribute stores int32 indices into its string table, and the
     # file reports that index storage. Its values are strings, which is what
     # callers mapping storage to a value type need.
-    try:
-        if meta[meta.index("type") + 1] == "string":
-            storage = "string"
-    except (ValueError, IndexError):
-        pass
-    return name, size, storage, strings
+    storage = "string" if kind in ("string", "stringarray") else data.get("storage")
+    size = data.get("size")
+    if not isinstance(size, int) or not isinstance(storage, str):
+        raise ParseError(f"attribute {meta['name']!r} has no size or storage")
+    strings = data.get("strings")
+    return (
+        BgeoAttrib(meta["name"], size, storage, kind, role),
+        strings if isinstance(strings, list) else None,
+        data.get("indices", data.get("values")),
+    )
 
 
-def read_bgeo_clip_metadata(data: bytes) -> dict:
+def _string_indices(data, name: str, stored, count: int) -> array.array:
+    """The string table index of each of `count` elements, -1 where it has none.
+
+    Values are stored in pages, and a page of equal ones as a single value. See
+    _rawPageDataToTupleArray in the hgeo.py that ships with Houdini.
     """
-    Extract USD clip configuration from a decompressed BJSON buffer (after the 4-byte magic).
+    fields = _pairs(stored)
+    raw, page_size = fields.get("rawpagedata"), fields.get("pagesize")
+    if not isinstance(raw, _UniformArray) or raw.kind != 0x13 or not page_size or fields.get("size") != 1:
+        raise ParseError(f"attribute {name!r} does not store one string per element in pages")
+    values = array.array("i", data[raw.start: raw.start + 4 * raw.count])
 
-    Walks the BJSON top-level dict to find:
-      - globalattributes: usdconfigpathprefix, usdconfigsampleframe
-      - primitiveattributes: unique 'path' strings (sub-prim hierarchy)
-      - pointattributes: (name, size, storage) tuples
+    flags = (fields.get("constantpageflags") or [None])[0]
+    if isinstance(flags, _UniformArray):
+        # Booleans are packed 32 to a word, the first one in the lowest bit.
+        constant = int.from_bytes(data[flags.start: flags.start + (flags.count + 31) // 32 * 4], "little")
+        packed, values, pos = values, array.array("i"), 0
+        for page in range(flags.count):
+            length = min(page_size, count - len(values))
+            if constant >> page & 1:
+                values.extend(packed[pos: pos + 1] * length)
+                pos += 1
+            else:
+                values.extend(packed[pos: pos + length])
+                pos += length
+    if len(values) != count:
+        raise ParseError(f"attribute {name!r} has {len(values)} values for {count} elements")
+    return values
+
+
+def _read_parts(data, runs: list[tuple[str, int]], columns: list[tuple[str, list, object]]) -> list[tuple[str, str]]:
+    """The distinct (name, type) pairs of the elements, in order of appearance.
+
+    An element is named by the first of the columns, (attribute, string table,
+    stored values), in which it has a string, and "" when there is none.
+    """
+    types = list(dict.fromkeys(kind for kind, _ in runs))
+    if not columns:
+        return [("", kind) for kind in types]
+    count = sum(n for _, n in runs)
+    indices = [_string_indices(data, name, stored, count) for name, _, stored in columns]
+    kinds = repeat(types[0]) if len(types) == 1 else chain.from_iterable(repeat(k, n) for k, n in runs)
+    parts: dict[tuple[str, str], None] = {}
+    for *row, kind in dict.fromkeys(zip(*indices, kinds)):
+        strings = (table[i] for (_, table, _), i in zip(columns, row) if 0 <= i < len(table))
+        parts[next(filter(None, strings), ""), kind] = None
+    return list(parts)
+
+
+# Houdini abbreviates the run types it writes for consecutive primitives.
+_PRIM_TYPE_NAMES = {"p_r": "Polygon", "c_r": "PolygonCurve", "t_r": "Tetrahedron"}
+
+# Polygons and volumes are mostly numeric arrays, which are skipped, but packed
+# primitives are records, and a cache can hold millions of them.
+_MAX_PRIM_VALUES = 100_000
+
+
+def _read_prim_runs(reader: _BJsonReader, runs: list[tuple[str, int]]) -> None:
+    """Append (type, how many) to runs for each entry of the primitives section,
+    which lists the primitives in order."""
+    reader.enter_array()
+    while reader._peek_value() != _JID_ARRAY_END:
+        reader.enter_array()
+        definition = _pairs(reader.read())
+        name = definition.get("runtype", definition.get("type"))
+        if not isinstance(name, str):
+            raise ParseError(f"primitive without a type at byte {reader.pos}")
+        name = _PRIM_TYPE_NAMES.get(name, name)
+        runs.append((name, 1))
+        if "runtype" in definition:
+            count = 0
+            reader.enter_array()
+            while reader._peek_value() != _JID_ARRAY_END:
+                reader.read()
+                count += 1
+            reader.pos += 1
+        else:
+            count = _pairs(reader.read()).get("n_p", 1)
+        runs[-1] = (name, count)
+        while reader._peek_value() != _JID_ARRAY_END:
+            reader.read()
+        reader.pos += 1
+    reader.pos += 1
+
+
+def _read_prim_types(reader: _BJsonReader) -> tuple[list[str], bool]:
+    """Distinct primitive types in the primitives section, and whether all of
+    it was read. When not, the reader is left inside the section."""
+    runs: list[tuple[str, int]] = []
+    reader.budget = _MAX_PRIM_VALUES
+    try:
+        _read_prim_runs(reader, runs)
+        complete = True
+    except _BudgetSpent:
+        complete = False
+    reader.budget = None
+    return list(dict.fromkeys(name for name, _ in runs)), complete
+
+
+_ATTRIB_SECTIONS = {
+    "pointattributes":     "point",
+    "primitiveattributes": "prim",
+    "vertexattributes":    "vertex",
+    "globalattributes":    "detail",
+    "detailattributes":    "detail",
+}
+
+
+def _iter_attribs(sections):
+    """Yield (scope, attribute, string table, stored values) from the attributes
+    section, a flat [section name, entries, ...] list."""
+    if not isinstance(sections, list):
+        return
+    for section, entries in zip(sections[::2], sections[1::2]):
+        if not isinstance(section, str):
+            raise ParseError(f"attribute section without a name: {section!r}")
+        scope = _ATTRIB_SECTIONS.get(section)
+        if scope is None or not isinstance(entries, list):
+            continue
+        for entry in entries:
+            extracted = _extract_attr_entry(entry)
+            if extracted is not None:
+                yield scope, *extracted
+
+
+def _unique_strings(strings: list | None) -> list[str]:
+    return list(dict.fromkeys(s for s in strings or [] if isinstance(s, str)))
+
+
+# usdconfig* detail attributes that decide what read_bgeo_clip_metadata returns.
+_USED_OPTIONS = {"usdconfigpathprefix", "usdconfigsampleframe", "usdconfigpathattr"}
+
+
+def read_bgeo_clip_metadata(data, with_parts: bool = True) -> dict:
+    """
+    Extract USD clip configuration from an uncompressed BJSON cache.
+
+    Without with_parts, prim_types and parts stay empty. They take reading the
+    primitives and a value per element, which a scan over many files can skip.
 
     Returns:
-        primpath      str | None   — value of usdconfigpathprefix
-        sample_frame  int | None   — value of usdconfigsampleframe (converted to int)
-        prim_paths    list[str]    — unique prim paths from 'path' primitive attribute
-        point_attribs list[tuple]  — [(name, size, storage), ...] from pointattributes
-        prim_attribs  list[tuple]  — [(name, size, storage), ...] excluding 'path'
+        npoints       int
+        nprims        int
+        path_prefix   str | None   — value of usdconfigpathprefix as stored
+        sample_frame_text str | None — value of usdconfigsampleframe as stored,
+                                     None when it is absent or not a string
+                                     attribute, which Houdini ignores
+        sample_frame  int | None   — the same value when it is a whole number
+        prim_types    list[str]    — distinct primitive types, e.g. "Polygon"
+        nvertices     int
+        parts         list[(str, str)] — distinct (name, primitive type) pairs,
+                                     in order of appearance. An element is named
+                                     by the first attribute it has a value for
+                                     ('path', then 'name', unless
+                                     usdconfigpathattr says otherwise), or "".
+                                     Without primitives the elements are the
+                                     points, of type "Point"
+        other_options list[str]    — usdconfig* attributes not covered above
+        point_attribs, prim_attribs, vertex_attribs, detail_attribs
+                      list[BgeoAttrib] — without usdconfig* and the attributes
+                                     that name prims
+
+    Raises:
+        ParseError — the header is malformed or ends early. A partial answer
+                     would send the stitcher to the wrong prims.
     """
-    pos = 0
-    if pos < len(data) and data[pos] == ord('b'): pos += 1
-    if pos >= len(data) or data[pos] != ord('['): raise ParseError("expected '['")
-    pos += 1
+    if data[:4] != BJSON_MAGIC:
+        raise ParseError(f"not a Houdini binary JSON cache: {data[:4].hex()}")
+    reader = _open_bjson(data)
+    npoints = nprims = nvertices = 0
+    config: dict[str, str] = {}
+    entries: list = []
+    runs: list[tuple[str, int]] = []
+    attribs: dict[str, list[BgeoAttrib]] = {"point": [], "prim": [], "vertex": [], "detail": []}
 
-    reader = _BJsonReader(data, pos)
-    primpath = None
-    sample_frame = None
-    prim_paths: list[str] = []
-    point_attribs: list[tuple] = []
-    prim_attribs: list[tuple] = []
-    vertex_attribs: list[tuple] = []
-    detail_attribs: list[tuple] = []
-
-    try:
-        while reader._peek_value() != _JID_ARRAY_END:
-            key = reader.read()
-            val = reader.read()
-            if key != "attributes":
-                continue
-            # val is a flat list: [section_name, section_data, ...]
-            if not isinstance(val, list):
-                break
-            for i in range(0, len(val) - 1, 2):
-                sname = val[i]
-                sdata = val[i + 1]
-                if not isinstance(sdata, list):
-                    continue
-                for entry in sdata:
-                    name, size, storage, strings = _extract_attr_entry(entry)
-                    if name is None:
-                        continue
-
-                    if sname in ("globalattributes", "detailattributes"):
-                        if name == "usdconfigpathprefix":
-                            if isinstance(strings, list) and strings:
-                                primpath = strings[0]
-                        elif name == "usdconfigsampleframe":
-                            if isinstance(strings, list) and strings:
-                                try: sample_frame = int(strings[0])
-                                except (ValueError, TypeError): pass
-                        elif size is not None and storage is not None:
-                            detail_attribs.append((name, size, storage))
-                    elif sname == "primitiveattributes":
-                        if name == "path" and isinstance(strings, list):
-                            prim_paths = list(dict.fromkeys(
-                                s for s in strings if isinstance(s, str)
-                            ))
-                        elif size is not None and storage is not None:
-                            prim_attribs.append((name, size, storage))
-                    elif sname == "pointattributes":
-                        if size is not None and storage is not None:
-                            point_attribs.append((name, size, storage))
-                    elif sname == "vertexattributes":
-                        if size is not None and storage is not None:
-                            vertex_attribs.append((name, size, storage))
+    while reader._peek_value() != _JID_ARRAY_END:
+        key = reader.read()
+        if key == "primitives":
+            # Everything the stitcher needs comes before the end of this section.
+            if with_parts:
+                _read_prim_runs(reader, runs)
             break
-    except (ParseError, struct.error):
-        pass
+        val = reader.read()
+        if key == "pointcount":
+            npoints = _element_count(key, val)
+        elif key == "primitivecount":
+            nprims = _element_count(key, val)
+        elif key == "vertexcount":
+            nvertices = _element_count(key, val)
+        elif key == "attributes":
+            entries = list(_iter_attribs(val))
 
+    options = [a.name for scope, a, _, _ in entries if scope == "detail" and a.name.startswith("usdconfig")]
+    for scope, attrib, strings, _ in entries:
+        if scope == "detail" and attrib.name in options and attrib.kind == "string":
+            config[attrib.name] = (_unique_strings(strings) or [""])[0]
+
+    path_names = re.split(r"[,\s]+", config.get("usdconfigpathattr") or "path,name")
+    columns = {}
+    for scope, attrib, strings, values in entries:
+        if attrib.name in path_names:
+            if attrib.kind == "string" and scope == ("prim" if nprims else "point"):
+                columns[attrib.name] = (attrib.name, strings or [], values)
+        elif not (scope == "detail" and attrib.name in options):
+            attribs[scope].append(attrib)
+
+    parts = []
+    if with_parts:
+        if sum(n for _, n in runs) != nprims:
+            raise ParseError(f"the primitives section does not hold the {nprims} primitives of the header")
+        parts = _read_parts(
+            data, runs or [("Point", npoints)], [columns[n] for n in path_names if n in columns]
+        )
+
+    frame_text = config.get("usdconfigsampleframe")
+    try:
+        frame = float(frame_text) if frame_text is not None else None
+    except ValueError:
+        frame = None
     return {
-        "primpath": primpath,
-        "sample_frame": sample_frame,
-        "prim_paths": prim_paths,
-        "point_attribs": point_attribs,
-        "prim_attribs": prim_attribs,
-        "vertex_attribs": vertex_attribs,
-        "detail_attribs": detail_attribs,
+        "npoints": npoints,
+        "nprims": nprims,
+        "nvertices": nvertices,
+        "path_prefix": config.get("usdconfigpathprefix"),
+        "sample_frame_text": frame_text,
+        "sample_frame": int(frame) if frame is not None and frame.is_integer() else None,
+        "prim_types": list(dict.fromkeys(name for name, _ in runs)),
+        "parts": parts,
+        "other_options": [n for n in options if n not in _USED_OPTIONS],
+        "point_attribs": attribs["point"],
+        "prim_attribs": attribs["prim"],
+        "vertex_attribs": attribs["vertex"],
+        "detail_attribs": attribs["detail"],
     }
 
 
@@ -392,15 +600,15 @@ def read_bgeo_clip_metadata(data: bytes) -> dict:
 # bgeo full-metadata inspector (BJSON, single-pass)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def parse_inspect(data: bytes) -> dict:
+def parse_inspect(data) -> dict:
     """
-    Auto-detect format and return rich geometry metadata from the first Blosc chunk.
+    Auto-detect format and return rich geometry metadata from the file header.
 
     Returns a JSON-serializable dict with:
       fileversion, npoints, nprims, nvertices, info, prim_types, prim_paths,
       attributes (point / prim / vertex / detail — each entry has name, size,
       storage, values where values is a list[str] for string attrs or null).
-      complete / incomplete_reason — whether the whole file header was parsed.
+      complete / incomplete_reason — whether the whole file was walked.
       When it was not, attributes listed with size and storage null come from
       info.attribute_summary, and prim_types / prim_paths may be partial.
     """
@@ -410,9 +618,9 @@ def parse_inspect(data: bytes) -> dict:
     if data[:4] == BJSON_MAGIC:
         return _inspect_bjson(data)
 
-    magic = struct.unpack_from(">I", data, 0)[0]
+    magic = struct.unpack(">I", data[:4])[0]
     if magic == _V5_MAGIC:
-        h = _parse_v5_binary(data)
+        h = _parse_v5_binary(data[:41])
         return {
             "complete": False,
             "incomplete_reason": "classic bgeo V5: only point and primitive counts are read",
@@ -429,13 +637,8 @@ def parse_inspect(data: bytes) -> dict:
     raise InvalidMagicError(f"unknown format magic: {data[:4].hex()}")
 
 
-def _inspect_bjson(data: bytes) -> dict:
-    pos = 4
-    if pos < len(data) and data[pos] == ord('b'): pos += 1
-    if pos >= len(data) or data[pos] != ord('['): raise ParseError("expected '['")
-    pos += 1
-
-    reader = _BJsonReader(data, pos)
+def _inspect_bjson(data) -> dict:
+    reader = _open_bjson(data)
 
     fileversion: str | None = None
     npoints = nprims = nvertices = 0
@@ -443,21 +646,31 @@ def _inspect_bjson(data: bytes) -> dict:
     prim_types: list[str] = []
     prim_paths: list[str] = []
     attribs: dict = {"point": [], "prim": [], "vertex": [], "detail": []}
+    incomplete_reason: str | None = None
 
     try:
         while reader._peek_value() != _JID_ARRAY_END:
             key = reader.read()
+            if key == "primitives":
+                prim_types, all_read = _read_prim_types(reader)
+                if not all_read:
+                    incomplete_reason = (
+                        "too many primitive records to read them all, so prim_types "
+                        "may be partial; info.primcount_summary counts every primitive"
+                    )
+                    break
+                continue
             val = reader.read()
 
             if key == "fileversion":
                 fileversion = str(val) if val is not None else None
 
             elif key == "pointcount":
-                npoints = int(val)
+                npoints = _element_count(key, val)
             elif key == "vertexcount":
-                nvertices = int(val)
+                nvertices = _element_count(key, val)
             elif key == "primitivecount":
-                nprims = int(val)
+                nprims = _element_count(key, val)
 
             elif key == "info" and isinstance(val, dict):
                 info_out = {
@@ -468,67 +681,24 @@ def _inspect_bjson(data: bytes) -> dict:
                     "attribute_summary": (val.get("attribute_summary") or "").strip() or None,
                 }
 
-            elif key == "attributes" and isinstance(val, list):
-                for i in range(0, len(val) - 1, 2):
-                    sname = val[i]
-                    sdata = val[i + 1]
-                    if not isinstance(sdata, list):
-                        continue
-                    for entry in sdata:
-                        name, size, storage, strings = _extract_attr_entry(entry)
-                        if name is None:
-                            continue
-                        values = (
+            elif key == "attributes":
+                for scope, attrib, strings, _ in _iter_attribs(val):
+                    if scope == "prim" and attrib.name == "path" and strings is not None:
+                        prim_paths = _unique_strings(strings)
+                    attribs[scope].append({
+                        "name": attrib.name,
+                        "size": attrib.size,
+                        "storage": attrib.storage,
+                        "values": (
                             [s for s in strings if isinstance(s, str)]
-                            if isinstance(strings, list) else None
-                        )
-                        rec = {"name": name, "size": size, "storage": storage, "values": values}
-
-                        if sname in ("globalattributes", "detailattributes"):
-                            attribs["detail"].append(rec)
-                        elif sname == "primitiveattributes":
-                            if name == "path" and isinstance(strings, list):
-                                prim_paths = list(dict.fromkeys(
-                                    s for s in strings if isinstance(s, str)
-                                ))
-                            attribs["prim"].append(rec)
-                        elif sname == "pointattributes":
-                            attribs["point"].append(rec)
-                        elif sname == "vertexattributes":
-                            attribs["vertex"].append(rec)
-
-            elif key == "primitives" and isinstance(val, list):
-                seen_types: set[str] = set()
-                for entry in val:
-                    if not isinstance(entry, list) or not entry:
-                        continue
-                    meta = entry[0]
-                    if not isinstance(meta, list):
-                        continue
-                    t: str | None = None
-                    if "runtype" in meta:
-                        try: t = meta[meta.index("runtype") + 1]
-                        except IndexError: pass
-                    elif "type" in meta:
-                        try:
-                            t = meta[meta.index("type") + 1]
-                            if t == "run": t = None
-                        except IndexError: pass
-                    if t and isinstance(t, str) and t not in seen_types:
-                        prim_types.append(t)
-                        seen_types.add(t)
+                            if strings is not None else None
+                        ),
+                    })
 
     except (ParseError, struct.error) as e:
-        incomplete_reason: str | None = (
-            f"parsing stopped before the end of the file header ({e}); only the "
-            f"first Blosc chunk is read, so a large cache can end mid-header"
-        )
-    else:
-        incomplete_reason = None
+        incomplete_reason = f"parsing stopped before the end of the file ({e})"
 
-    # Fallback: supplement truncated attribute lists using attribute_summary.
-    # Occurs when large binary arrays in the first chunk push later attr
-    # definitions beyond the 1MB boundary.
+    # Fallback: supplement an attribute list cut short using attribute_summary.
     summary_str = info_out.get("attribute_summary") or ""
     if summary_str:
         summary_attrs = _parse_attribute_summary(summary_str)
