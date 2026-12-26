@@ -78,7 +78,7 @@ MCP tools for inspecting `.bgeo.sc` geometry caches and USD scene files, plus a 
 
 1. Confirm the file path template with the user.
 2. Call `bgeo_stitch_usd_clips` with only `filepath_template` + `output_path`; primpath and frame range are auto-detected from `usdconfigpathprefix` / `usdconfigsampleframe` detail attributes.
-3. Check `missing_files`, `unusable_files`, `unsupported_geometry` and `unsupported_options`, and report whatever is in them: those frames, prims or settings are not in the result.
+3. Check `missing_files`, `unusable_files`, `unsupported_geometry` and `unsupported_options`, and report whatever is in them. Those prims and settings are not in the result. An auto-detected range leaves the unusable files out; an explicit `frame_range` keeps every frame, and the missing or unusable ones show nothing.
 4. If it fails over `usdconfigsampleframe`, the message says how many files are in each case:
    - The attribute is absent: the caches have no time samples for USD to read. They have to be written again with Sample Frame set to `$F` on a USD Configure SOP; no argument works around it.
    - It is there but not a whole number: only auto-detection needs that. Pass a `frame_range` that covers only these files, and the frame numbers come from the file names.
