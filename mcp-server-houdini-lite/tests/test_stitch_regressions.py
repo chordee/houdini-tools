@@ -58,7 +58,7 @@ def test_bgeo_auto_detection_uses_sparse_scanned_timeline_even_with_loop(
     monkeypatch.setattr(
         bgeo_clips,
         "_read_meta",
-        lambda path: {"primpath": "/Geometry", "path_values": [], "nprims": 1, "other_options": []},
+        lambda path: {"path_prefix": "/Geometry", "path_values": [], "nprims": 1, "other_options": []},
     )
     monkeypatch.setattr(
         bgeo_clips,

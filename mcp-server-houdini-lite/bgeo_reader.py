@@ -433,7 +433,7 @@ def read_bgeo_clip_metadata(data) -> dict:
     Returns:
         npoints       int
         nprims        int
-        primpath      str | None   — value of usdconfigpathprefix
+        path_prefix   str | None   — value of usdconfigpathprefix as stored
         sample_frame_text str | None — value of usdconfigsampleframe as stored,
                                      None when it is absent or not a string
                                      attribute, which Houdini ignores
@@ -508,7 +508,7 @@ def read_bgeo_clip_metadata(data) -> dict:
         "npoints": npoints,
         "nprims": nprims,
         "nvertices": nvertices,
-        "primpath": config.get("usdconfigpathprefix") or None,
+        "path_prefix": config.get("usdconfigpathprefix"),
         "sample_frame_text": frame_text,
         "sample_frame": int(frame) if frame is not None and frame.is_integer() else None,
         "prim_types": prim_types,

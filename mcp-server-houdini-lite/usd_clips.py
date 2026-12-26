@@ -276,21 +276,26 @@ def rebase_asset_path(path: str, layer_path: str, dst_dir: str) -> str:
     which. Absolute paths, resolver URIs, expressions and search paths found
     elsewhere mean the same thing from any layer and are left alone.
     """
-    if (not path or os.path.isabs(path) or _URI_SCHEME_RE.match(path)
+    # Options for the file format, "a.usd:SDF_FORMAT_ARGS:x=y", are not part of
+    # the path, and with them on a bare "a.usd" looks like a URI scheme.
+    outer, marker, format_args = path.partition(":SDF_FORMAT_ARGS:")
+    if (not outer or os.path.isabs(outer) or _URI_SCHEME_RE.match(outer)
             or "`" in path or "${" in path):
         return path
     resolver = Ar.GetResolver()
-    anchored = resolver.CreateIdentifier(path, Ar.ResolvedPath(layer_path))
+    anchored = resolver.CreateIdentifier(outer, Ar.ResolvedPath(layer_path))
     # Compared with the unanchored identifier, as SdfAnchorAssetPaths does,
     # so a merely normalized search path is not mistaken for an anchored one.
-    if anchored == resolver.CreateIdentifier(path):
+    if anchored == resolver.CreateIdentifier(outer):
         return path
     try:
-        rel = os.path.relpath(anchored, dst_dir).replace("\\", "/")
+        rebased = os.path.relpath(anchored, dst_dir).replace("\\", "/")
+        if not rebased.startswith("../"):
+            rebased = "./" + rebased
     except ValueError:
         # Different drives on Windows: no relative path exists.
-        return anchored.replace("\\", "/")
-    return rel if rel.startswith("../") else "./" + rel
+        rebased = anchored.replace("\\", "/")
+    return rebased + marker + format_args
 
 
 def _rebased_asset_value(value, attr, dst_dir: str):

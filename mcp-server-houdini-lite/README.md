@@ -1087,7 +1087,7 @@ The generated layers declare what Houdini's plugin will read from the cache, bec
 | polygons without either, or where they are empty | A Mesh at `<usdconfigpathprefix>/mesh_0` |
 | points and no primitives | The same rules on the point attributes, giving Points prims and `points_0` |
 
-A relative value is placed under `usdconfigpathprefix` (`/Geometry` when the cache has none), and characters USD does not allow become `_`. Attributes follow the plugin as well: `Cd` becomes `primvars:displayColor`, `v` becomes `velocities`, `pscale` on points becomes `widths`, and anything without a USD name becomes `primvars:<name>`.
+A relative value is placed under `usdconfigpathprefix` (`/Geometry` when the cache has none, the root when it is not a valid prim path, such as `/Geo/`), and characters USD does not allow become `_`. Attributes follow the plugin as well: `Cd` becomes `primvars:displayColor`, `v` becomes `velocities`, `pscale` on points becomes `widths`, and anything without a USD name becomes `primvars:<name>`.
 
 Every prim must be a descendant of `primpath`. Otherwise the tool raises `BgeoClipsError`: clip samples would not reach it, so the mismatch is surfaced instead of producing a broken stage. `primpath` itself (whether passed explicitly or auto-detected from `usdconfigpathprefix`) must also be an absolute path, and `fps` must be finite and positive.
 

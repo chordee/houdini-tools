@@ -88,6 +88,17 @@ def test_values_usd_cannot_store_are_refused_before_writing(tmp_path, value):
     assert path.read_bytes() == before
 
 
+def test_refused_field_undoes_the_ones_before_it(tmp_path):
+    path = _write(tmp_path / "a.usda", "")
+    cached = Sdf.Layer.FindOrOpen(path)
+
+    with pytest.raises(UsdOpenError):
+        write_layer_metadata(path, {"startTimeCode": 5, "customLayerData": {"a": None}})
+
+    assert not cached.HasStartTimeCode()
+    assert not cached.dirty
+
+
 def test_read_only_file_is_reported_in_plain_words(tmp_path):
     path = tmp_path / "a.usda"
     _write(path, "")
@@ -198,6 +209,37 @@ def test_instanced_contents_are_listed_once(instanced_scene):
     assert "contents_listed_under" not in prims["/i0"]
 
 
+def _nested_instances(tmp_path):
+    """One asset two levels deep, instanced at depth 3 and then twice at depth 1."""
+    _write(tmp_path / "i.usda", """(
+    defaultPrim = "I"
+)
+def Xform "I" {
+    def Xform "c1" {
+        def Xform "c2" {}
+    }
+}
+""")
+    arc = "(\n    instanceable = true\n    references = @./i.usda@\n) {}\n"
+    return _write(tmp_path / "s.usda", (
+        f'def "A" {{\n def "B" {{\n def "deep" {arc} }}\n}}\ndef "Y" {arc}def "Z" {arc}'
+    ))
+
+
+@pytest.mark.parametrize(("max_depth", "expected"), [
+    (0, {"/A": None, "/A/B": None, "/A/B/deep": None, "/A/B/deep/c1": None, "/A/B/deep/c1/c2": None,
+         "/Y": "/A/B/deep", "/Z": "/A/B/deep"}),
+    (1, {"/A": None, "/Y": None, "/Z": None}),
+    (2, {"/A": None, "/A/B": None, "/Y": None, "/Y/c1": None, "/Z": "/Y"}),
+    (4, {"/A": None, "/A/B": None, "/A/B/deep": None, "/A/B/deep/c1": None,
+         "/Y": None, "/Y/c1": None, "/Y/c1/c2": None, "/Z": "/Y"}),
+])
+def test_depth_limit_never_points_at_contents_it_cut(tmp_path, max_depth, expected):
+    result = read_composed_hierarchy(_nested_instances(tmp_path), max_depth=max_depth)
+
+    assert {p["path"]: p.get("contents_listed_under") for p in result["prims"]} == expected
+
+
 def test_cameras_and_textures_inside_instances_are_found(instanced_scene):
     assert [c["prim_path"] for c in read_cameras(instanced_scene)["cameras"]] == ["/i0/a/cam"]
     assert [a["prim_path"] for a in read_asset_paths(instanced_scene)["assets"]] == ["/i0/a/tex"]
@@ -298,6 +340,40 @@ def test_sublayers_the_caller_passes_are_stored_as_given(scene_with_relative_pat
         ["./new.usda", old, searched], [old, "./new.usda", searched], [old],
     ]
     assert layers[0].subLayerOffsets[1] == Sdf.LayerOffset(10, 2)
+
+
+def test_paths_with_file_format_arguments_are_rebased(tmp_path):
+    _write(tmp_path / "src" / "sub.usda", "")
+    source = _write(tmp_path / "src" / "a.usda", """(
+    subLayers = [
+        @sub.usda:SDF_FORMAT_ARGS:fps=24@,
+        @./sub.usda:SDF_FORMAT_ARGS:a=x/../y@
+    ]
+)
+""")
+    out = tmp_path / "dst" / "a.usda"
+
+    write_layer_metadata(source, {"startTimeCode": 1}, output_path=str(out))
+
+    layer = _from_disk(out)
+    assert list(layer.subLayerPaths) == [
+        "../src/sub.usda:SDF_FORMAT_ARGS:fps=24", "../src/sub.usda:SDF_FORMAT_ARGS:a=x/../y",
+    ]
+
+
+def test_export_that_would_repeat_a_sublayer_is_refused(tmp_path):
+    _write(tmp_path / "src" / "sub.usda", "")
+    _write(tmp_path / "dst" / "b.usda", "")
+    twice = _write(tmp_path / "src" / "twice.usda", "(\n    subLayers = [@./sub.usda@, @sub.usda@]\n)\n")
+    other = _write(tmp_path / "src" / "other.usda", "(\n    subLayers = [@../dst/b.usda@]\n)\n")
+    out = tmp_path / "dst" / "out.usda"
+
+    with pytest.raises(UsdOpenError, match="listing one twice"):
+        write_layer_metadata(twice, {"startTimeCode": 1}, output_path=str(out))
+    with pytest.raises(UsdOpenError, match="listing one twice"):
+        add_sublayers(other, ["./b.usda"], "append", output_path=str(out))
+
+    assert not out.exists()
 
 
 # --- Replacing anchors ------------------------------------------------------

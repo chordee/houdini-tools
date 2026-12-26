@@ -12,6 +12,7 @@ import pytest
 from conftest import BGEO_SEQ_DIR
 from pxr import Usd, UsdGeom
 
+import bgeo_clips
 from bgeo_clips import BgeoClipsError, stitch_bgeo_clips
 
 ORACLE = Path(__file__).parent / "fixtures" / "bjson_oracle"
@@ -54,6 +55,63 @@ def test_manifest_declares_exactly_what_the_plugin_samples(case, tmp_path):
                 assert _interpolation(name, got[name].GetMetadata("interpolation")) == _interpolation(
                     name, interpolation
                 ), name
+
+
+# Measured in Houdini 22.0.508 and 21.0.729, for a cache whose two polygons have
+# these 'path' values.
+@pytest.mark.parametrize(("prefix", "values", "prims"), [
+    (None, [], ["/Geometry/mesh_0"]),
+    ("/", [], ["/mesh_0"]),
+    ("", [], ["/mesh_0"]),
+    ("//", [], ["/mesh_0"]),
+    ("/Geometry/", [], ["/mesh_0"]),
+    ("Geo/sub", [], ["/Geo/sub/mesh_0"]),
+    ("/", ["a", "b/c"], ["/a", "/b/c"]),
+    ("/G/", ["a", "/abs/c"], ["/a", "/abs/c"]),
+    ("/Geo-1", ["a", "/abs/c"], ["/a", "/abs/c"]),
+    ("/Geo", ["/", "/Geo/x"], ["/Geo/x"]),
+    ("/Geo", ["//", "/Geo/x"], ["/Geo/x"]),
+    ("/Geo", ["../q", "/Geo/./x"], ["/q", "/Geo/x"]),
+    ("/Geo", ["./a/../b", "/Geo/x"], ["/Geo/b", "/Geo/x"]),
+    ("/Geo", ["g/a/", "//x//y"], ["/Geo/g/a", "/x/y"]),
+])
+def test_odd_prefixes_and_paths_name_the_prims_houdini_makes(prefix, values, prims):
+    meta = {"path_prefix": prefix, "nprims": 2, "path_values": [(values, False)] if values else []}
+
+    assert bgeo_clips._geometry_paths(meta) == prims
+
+
+@pytest.mark.parametrize("primpath", ["/", "Geo", "/Geo/", "/Geo.points"])
+def test_primpath_that_cannot_hold_clips_is_refused(tmp_path, primpath):
+    with pytest.raises(BgeoClipsError, match="absolute USD prim path"):
+        stitch_bgeo_clips(str(ORACLE / "usd_mesh.bgeo.sc"), str(tmp_path / "out.usda"), primpath=primpath)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def _with_meta(monkeypatch, **changes):
+    read = bgeo_clips._read_meta
+    monkeypatch.setattr(bgeo_clips, "_read_meta", lambda path: read(path) | changes)
+
+
+def test_cache_at_the_root_says_what_is_wrong_with_its_prefix(tmp_path, monkeypatch):
+    _with_meta(monkeypatch, path_prefix="/Geo/")
+
+    with pytest.raises(BgeoClipsError, match="usdconfigpathprefix '/Geo/'.*at the root"):
+        stitch_bgeo_clips(str(ORACLE / "usd_unnamed.bgeo.sc"), str(tmp_path / "out.usda"))
+
+
+@pytest.mark.parametrize("text", ["", "abc", "5.5"])
+def test_explicit_range_accepts_any_sample_frame_text(tmp_path, monkeypatch, text):
+    """Houdini gives such a cache one time sample, which its clip holds: the
+    stitched stage reads the right values, checked in 22.0.508."""
+    _with_meta(monkeypatch, sample_frame_text=text, sample_frame=None)
+
+    result = stitch_bgeo_clips(
+        str(BGEO_SEQ_DIR / "configured.$F.bgeo.sc"), str(tmp_path / "out.usda"), frame_range=(2, 4),
+    )
+
+    assert result["frame_count"] == 3
 
 
 def test_topology_carries_the_mesh_defaults_clips_cannot(tmp_path):

@@ -47,7 +47,7 @@ def test_custom_detail_attribute_is_collected_from_globalattributes():
 
     meta = read_bgeo_clip_metadata(stream)
 
-    assert meta["primpath"] == "/Geometry"
+    assert meta["path_prefix"] == "/Geometry"
     assert meta["sample_frame"] == 1001
     assert [a[:3] for a in meta["detail_attribs"]] == [("shot_scale", 1, "fpreal32")]
 

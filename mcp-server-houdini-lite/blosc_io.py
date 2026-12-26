@@ -8,6 +8,7 @@ chunks rather than the whole file.
 """
 
 import struct
+from itertools import pairwise
 from pathlib import Path
 
 import blosc
@@ -83,6 +84,8 @@ class BgeoStream:
         self._chunk_size = chunk_size
         self._size = chunk_size * len(ends) + last_size
         self._offsets = [SCF_HEADER_SIZE, *(SCF_HEADER_SIZE + end for end in ends), index_start]
+        if any(start >= end for start, end in pairwise(self._offsets)):
+            raise BloscDecompressError("implausible chunk offsets: the chunk index is damaged")
         self._load(0)
 
     def _open_plain(self, size: int) -> None:

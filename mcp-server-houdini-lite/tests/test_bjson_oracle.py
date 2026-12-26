@@ -11,6 +11,7 @@ Blosc chunk ends before its header does.
 """
 
 import json
+import struct
 from pathlib import Path
 
 import pytest
@@ -82,6 +83,20 @@ def test_truncated_file_is_an_error(tmp_path, keep):
     path.write_bytes(whole[: int(len(whole) * keep)])
 
     with pytest.raises(BloscDecompressError, match="truncated"):
+        BgeoStream(path)
+
+
+@pytest.mark.parametrize("end", [-5, 3, 10**12])
+def test_damaged_chunk_index_is_an_error(tmp_path, end):
+    """The offsets become read sizes, and -1 or a huge one reads everything."""
+    data = bytearray((ORACLE / "large.bgeo.sc").read_bytes())
+    index_size = struct.unpack(">q", data[-12:-4])[0]
+    second = len(data) - 12 - index_size + 8
+    data[second: second + 8] = struct.pack(">q", end)
+    path = tmp_path / "damaged.bgeo.sc"
+    path.write_bytes(data)
+
+    with pytest.raises(BloscDecompressError, match="chunk index is damaged"):
         BgeoStream(path)
 
 

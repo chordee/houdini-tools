@@ -267,17 +267,23 @@ def write_layer_metadata(
     source, target = _open_layer_for_write(path, output_path)
 
     applied = []
-    for key, value in metadata.items():
-        kind, spec = _LAYER_METADATA_SPEC[key]
-        if kind == "first_class":
-            _write_first_class(target, spec, value)
-        else:
-            _write_generic(target, spec, value)
-        applied.append({
-            "field":  key,
-            "action": "clear" if value is None else "set",
-            **({} if value is None else {"new": value}),
-        })
+    try:
+        for key, value in metadata.items():
+            kind, spec = _LAYER_METADATA_SPEC[key]
+            if kind == "first_class":
+                _write_first_class(target, spec, value)
+            else:
+                _write_generic(target, spec, value)
+            applied.append({
+                "field":  key,
+                "action": "clear" if value is None else "set",
+                **({} if value is None else {"new": value}),
+            })
+    except Exception:
+        if target is source:
+            # Fields before the refused one are already set on USD's cached layer.
+            source.Reload(force=True)
+        raise
 
     return {
         "path":        path,
@@ -432,11 +438,9 @@ def read_composed_hierarchy(path: str, max_depth: int = 0, limit: int = 1000) ->
     stage = _open_stage(path, load=Usd.Stage.LoadNone)
 
     prims = []
-    for prim, listed_under in _iter_prims(stage.GetPseudoRoot(), Usd.PrimAllPrimsPredicate):
+    for prim, listed_under in _iter_prims(stage.GetPseudoRoot(), Usd.PrimAllPrimsPredicate, max_depth):
         prim_path = prim.GetPath()
         depth = prim_path.pathElementCount
-        if max_depth > 0 and depth > max_depth:
-            continue
         prims.append({
             "path":      str(prim_path),
             "type":      prim.GetTypeName(),
@@ -448,26 +452,33 @@ def read_composed_hierarchy(path: str, max_depth: int = 0, limit: int = 1000) ->
     return _capped_prims(path, True, prims, limit)
 
 
-def _iter_prims(start, predicate):
+def _iter_prims(start, predicate, max_depth: int = 0):
     """Yield (prim, listed_under) for start and its descendants, entering instances.
-    The pseudo-root is not a prim anybody authored and is left out.
+    The pseudo-root is not a prim anybody authored and is left out, and so is
+    whatever lies deeper than max_depth, unless that is 0.
 
     A plain traversal stops at an instance, so whatever an instanced asset
     holds is invisible to it. The contents are the same for every instance of
     a prototype and a scene can have thousands, so they are visited once, under
     the first instance; for the others listed_under is that instance's path.
+    An instance closer to the root than the first is visited as well, because
+    max_depth leaves room for more of its contents.
     """
     first_instance: dict = {}
     prims = iter(Usd.PrimRange(start, Usd.TraverseInstanceProxies(predicate)))
     for prim in prims:
         if prim.IsPseudoRoot():
             continue
-        listed_under = None
-        if prim.IsInstance():
-            path = str(prim.GetPath())
-            first = first_instance.setdefault(prim.GetPrototype().GetPath(), path)
-            if first != path:
-                listed_under = first
+        path, listed_under = prim.GetPath(), None
+        if max_depth and path.pathElementCount >= max_depth:
+            prims.PruneChildren()
+        elif prim.IsInstance():
+            prototype = prim.GetPrototype().GetPath()
+            first = first_instance.get(prototype)
+            if first is None or (max_depth and path.pathElementCount < first.pathElementCount):
+                first_instance[prototype] = path
+            else:
+                listed_under = str(first)
                 prims.PruneChildren()
         yield prim, listed_under
 
@@ -1662,7 +1673,13 @@ def _rebase_layer(target, source, output_path: str, keep: Collection[str]) -> di
     sublayers, offsets = list(target.subLayerPaths), list(target.subLayerOffsets)
     target.subLayerPaths = []
     UsdUtils.ModifyAssetPaths(target, rebase, keepEmptyPathsInArrays=True)
-    _set_sublayers(target, [p if p in keep else rebase(p) for p in sublayers], offsets)
+    rebased = [p if p in keep else rebase(p) for p in sublayers]
+    if len(set(rebased)) < len(rebased):
+        raise UsdOpenError(
+            f"two sublayers name the same file seen from {dst_dir}, and USD does not "
+            f"allow listing one twice: {rebased}. Leave one of them out first."
+        )
+    _set_sublayers(target, rebased, offsets)
     return changed
 
 

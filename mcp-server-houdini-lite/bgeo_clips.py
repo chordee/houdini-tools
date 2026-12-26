@@ -12,6 +12,7 @@ USD structure is derived from bgeo detail attributes embedded in the files:
 
 import math
 import os
+import posixpath
 import re
 import struct
 from collections.abc import Iterator
@@ -356,9 +357,6 @@ def _write_clips_layer(
 # wrote for "Polygon".
 _MESH_PRIM_TYPES = {"Polygon", "PolySoup", "Poly"}
 
-# Where the plugin puts a cache without usdconfigpathprefix.
-_DEFAULT_PATH_PREFIX = "/Geometry"
-
 
 def _unsupported_prim_types(meta: dict, probe_path: str) -> list[str]:
     """Primitive types in the probe that the generated layers do not cover.
@@ -395,17 +393,28 @@ def _geometry_paths(meta: dict) -> list[str]:
     too, all of its values are listed, and one that no element ends up using
     is a prim without data.
     """
-    prefix = meta["primpath"] or _DEFAULT_PATH_PREFIX
+    prefix = _path_prefix(meta)
     paths = []
     for values, some_unset in meta["path_values"]:
         for value in values:
-            names = [Tf.MakeValidIdentifier(n) for n in value.split("/") if n]
-            paths.append("/".join(["" if value.startswith("/") else prefix, *names]))
+            absolute = posixpath.normpath(posixpath.join(prefix, value))
+            names = [Tf.MakeValidIdentifier(n) for n in absolute.split("/") if n]
+            if names:  # The plugin drops what a value of "/" would put on the root.
+                paths.append("/" + "/".join(names))
         if not some_unset:
             break
     else:
-        paths.append(f"{prefix}/{'mesh_0' if meta['nprims'] else 'points_0'}")
+        paths.append(posixpath.join(prefix, "mesh_0" if meta["nprims"] else "points_0"))
     return list(dict.fromkeys(paths))
+
+
+def _path_prefix(meta: dict) -> str:
+    """The prim the plugin puts relative paths under: the root when
+    usdconfigpathprefix is not a valid prim path, as with a trailing slash."""
+    if meta["path_prefix"] is None:
+        return "/Geometry"
+    prefix = "/" + meta["path_prefix"].removeprefix("/")
+    return prefix if Sdf.Path.IsValidPathString(prefix) else "/"
 
 
 def _write_geometry_layer(layer_path: str, meta: dict, primpath: str, is_manifest: bool) -> None:
@@ -571,18 +580,26 @@ def stitch_bgeo_clips(
 
         # --- 4. Auto-detect primpath ---
         probe_meta = _read_meta(probe_path)
+        # Only its absence matters here. Text that is not a frame number still
+        # gives the cache one sample, at 0, and a clip holds it for its frame.
         if not auto_detected_frame_range and probe_meta["sample_frame_text"] is None:
             raise BgeoClipsError(
                 f"no string detail attribute usdconfigsampleframe in {probe_path}. "
                 f"{_SAMPLE_FRAME_FIX}"
             )
         if primpath is None:
-            primpath = probe_meta["primpath"] or _DEFAULT_PATH_PREFIX
+            primpath = _path_prefix(probe_meta)
+            if primpath == "/":
+                raise BgeoClipsError(
+                    f"usdconfigpathprefix {probe_meta['path_prefix']!r} in {probe_path} is not a prim "
+                    f"path, so Houdini puts the prims at the root: {_geometry_paths(probe_meta)}. "
+                    f"Set it to one such as '/Geometry', or pass a primpath that contains them."
+                )
             print(f"[INFO] Auto-detected primpath: {primpath}")
 
-        if not Sdf.Path(primpath).IsAbsolutePath():
+        if not (Sdf.Path(primpath).IsAbsolutePath() and Sdf.Path(primpath).IsPrimPath()):
             raise BgeoClipsError(
-                f"primpath must be an absolute USD path (e.g. '/Geometry'), got: {primpath!r}"
+                f"primpath must be an absolute USD prim path (e.g. '/Geometry'), got: {primpath!r}"
             )
 
         # --- 4b. Cross-check: every prim in the clips must be a descendant of
@@ -659,9 +676,6 @@ def stitch_bgeo_clips(
         print(f"[INFO] FPS: {fps}")
 
         # --- 9. Write the output layer ---
-        if not Sdf.Path(primpath).GetPrefixes():
-            raise BgeoClipsError(f"primpath has no prefixes (root path not allowed): {primpath}")
-
         _write_clips_layer(
             output_path=output_path,
             start_tc=scene_frames[0],
