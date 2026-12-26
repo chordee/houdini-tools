@@ -8,7 +8,7 @@ synthetic file to show up at all.
 
 import pytest
 
-from bgeo_reader import BJSON_MAGIC, ParseError, read_bgeo_clip_metadata
+from bgeo_reader import BJSON_MAGIC, ParseError, parse_inspect, read_bgeo_clip_metadata
 
 
 def _s(text: str) -> bytes:
@@ -68,6 +68,19 @@ def test_numeric_sample_frame_counts_as_absent():
 
     assert meta["sample_frame_text"] is None
     assert meta["sample_frame"] is None
+
+
+@pytest.mark.parametrize("damaged", [
+    _arr(_s("pointcount"), _s("bad")), _arr(_s("primitivecount"), _arr()), _arr(_s("vertexcount"), _s("")),
+    _arr(_s("attributes"), _arr(_arr(), _arr())),
+])
+def test_damaged_header_values_are_parse_errors(damaged):
+    """Any other exception ends a stitch that should only leave the file out."""
+    stream = BJSON_MAGIC + b"b" + damaged
+
+    with pytest.raises(ParseError):
+        read_bgeo_clip_metadata(stream)
+    assert not parse_inspect(stream)["complete"]
 
 
 def test_header_cut_short_is_an_error():

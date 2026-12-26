@@ -1071,7 +1071,7 @@ Stitches per-frame `.bgeo.sc` cache files into a USD Value Clips stage. The clip
 
 Automatically reads `usdconfigpathprefix` and `usdconfigsampleframe` detail attributes embedded in the `.bgeo.sc` files to configure the primpath and frame mapping without requiring the user to specify them.
 
-**Every cache needs a string detail attribute `usdconfigsampleframe`**, which the USD Configure SOP writes with *Sample Frame* set to `$F`. Without it Houdini's plugin gives the file no time samples, and Value Clips read nothing else, so such caches are rejected.
+**Every cache needs a string detail attribute `usdconfigsampleframe`**, which the USD Configure SOP writes with *Sample Frame* set to `$F`. Without it Houdini's plugin gives the file no time samples, and Value Clips read nothing else, so such caches are rejected. A value that is not a whole number only rules out auto-detection: pass `frame_range` for those.
 
 When `frame_range` is omitted, only filenames matching `filepath_template` are scanned. The scanned file paths are preserved even when `usdconfigsampleframe` differs from the frame number in the filename. If two matching files declare the same `usdconfigsampleframe`, the operation is rejected instead of choosing one silently.
 

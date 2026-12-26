@@ -1,0 +1,75 @@
+{
+ "houdini_version": "22.0.508",
+ "prims": {
+  "/Geo/mesh_0": {
+   "attributes": {
+    "accelerations": [
+     "vector3f[]",
+     "vertex",
+     null
+    ],
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "faceVertexCounts": [
+     "int[]",
+     null,
+     null
+    ],
+    "faceVertexIndices": [
+     "int[]",
+     null,
+     null
+    ],
+    "normals": [
+     "normal3f[]",
+     "vertex",
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:accelerations": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "primvars:displayColor": [
+     "color3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:displayOpacity": [
+     "float[]",
+     "uniform",
+     null
+    ],
+    "primvars:normals": [
+     "float3[]",
+     "vertex",
+     null
+    ],
+    "primvars:points": [
+     "float3[]",
+     "faceVarying",
+     null
+    ],
+    "primvars:velocities": [
+     "float3[]",
+     "vertex",
+     null
+    ],
+    "velocities": [
+     "vector3f[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Mesh"
+  }
+ }
+}

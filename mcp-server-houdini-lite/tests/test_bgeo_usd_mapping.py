@@ -16,7 +16,9 @@ import bgeo_clips
 from bgeo_clips import BgeoClipsError, stitch_bgeo_clips
 
 ORACLE = Path(__file__).parent / "fixtures" / "bjson_oracle"
-CASES = ["usd_mesh", "usd_unnamed", "usd_points", "usd_named", "usd_split", "usd_anchor"]
+CASES = [
+    "usd_mesh", "usd_unnamed", "usd_points", "usd_named", "usd_split", "usd_anchor", "usd_clashes", "usd_particles",
+]
 
 
 def _stitch(case, tmp_path):
@@ -102,6 +104,8 @@ P, C = "Polygon", "PolygonCurve"
     ([("a", P), ("a", C), ("a_1", P)], ["a_0", "a_1_0", "a_1_1"]),
     ([("a_1", P), ("a", P), ("a", C)], ["a_1_0", "a_0", "a_1_1"]),
     ([("a_b_0", P), ("a-b", P), ("a_b", P)], ["a_b_0", "a_b_1", "a_b_2"]),
+    # Houdini writes the first and the last of these to one prim too.
+    ([("a-b", P), ("a_b", P), ("a_b_0", P)], ["a_b_0", "a_b_1"]),
     # A field only takes part when its name is absolute.
     ([("piece", P), ("piece", "VDB")], ["piece"]),
     ([("/Geo/a", "Volume"), ("/Geo/a", P)], ["a_0", "a_1"]),
@@ -166,6 +170,13 @@ def test_explicit_range_accepts_any_sample_frame_text(tmp_path, monkeypatch, tex
     )
 
     assert result["frame_count"] == 3
+
+
+def test_scan_that_cannot_place_the_caches_suggests_an_explicit_range(tmp_path, monkeypatch):
+    _with_meta(monkeypatch, sample_frame_text="5.5", sample_frame=None)
+
+    with pytest.raises(BgeoClipsError, match=r"'5\.5'.*Pass frame_range"):
+        stitch_bgeo_clips(str(BGEO_SEQ_DIR / "configured.$F.bgeo.sc"), str(tmp_path / "out.usda"))
 
 
 def test_topology_carries_the_mesh_defaults_clips_cannot(tmp_path):

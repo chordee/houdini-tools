@@ -1,10 +1,11 @@
 """USD tools that used to report success and leave out, or damage, scene data."""
 
+import json
 import os
 import stat
 
 import pytest
-from pxr import Sdf, Usd, UsdGeom, UsdShade
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
 import usd_clips
 import vdb_clips
@@ -86,6 +87,34 @@ def test_values_usd_cannot_store_are_refused_before_writing(tmp_path, value):
         write_layer_metadata(str(path), {"startTimeCode": 5, "customLayerData": value})
 
     assert path.read_bytes() == before
+
+
+def test_merging_into_custom_layer_data_keeps_the_types_of_the_rest(tmp_path):
+    """JSON has one kind of list, so a read and write used to turn a double3
+    into double[] and an asset path into a string, and to refuse a matrix."""
+    path = str(tmp_path / "a.usda")
+    layer = Sdf.Layer.CreateNew(path)
+    layer.customLayerData = {
+        "vector": Gf.Vec3d(1, 2, 3), "asset": Sdf.AssetPath("./x.png"), "matrix": Gf.Matrix4d(1),
+        "floats": Vt.FloatArray([1, 2]), "ints": Vt.IntArray([1, 2]), "flag": True,
+        "nested": {"color": Gf.Vec3f(1, 0, 0), "edited": Gf.Vec2d(1, 2)},
+    }
+    layer.Save()
+    before = _from_disk(path).customLayerData
+
+    merged = json.loads(json.dumps(read_layer_metadata(path)["customLayerData"]))
+    merged["nested"]["edited"] = [3, 4]
+    merged["flag"] = False
+    merged["added"] = [1, 2]
+    write_layer_metadata(path, {"customLayerData": merged})
+
+    after = _from_disk(path).customLayerData
+    assert after.pop("added") == Vt.Int64Array([1, 2])
+    assert after["nested"].pop("edited") == Vt.Int64Array([3, 4])
+    assert after.pop("flag") is False
+    del before["nested"]["edited"], before["flag"]
+    assert after == before
+    assert {k: type(v) for k, v in after.items()} == {k: type(v) for k, v in before.items()}
 
 
 @pytest.mark.parametrize("exact", [[2**53, 0.5], [-(2**60), 0.5], [1, 2.5], [float("nan"), 1]])

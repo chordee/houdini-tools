@@ -280,6 +280,12 @@ def _open_bjson(data) -> _BJsonReader:
     return _BJsonReader(data, pos + 1)
 
 
+def _element_count(key: str, value) -> int:
+    if not isinstance(value, int):
+        raise ParseError(f"{key} is not a number: {value!r}")
+    return value
+
+
 def _parse_bjson(data) -> BgeoHeader:
     reader = _open_bjson(data)
     counts: dict[str, int] = {}
@@ -287,7 +293,7 @@ def _parse_bjson(data) -> BgeoHeader:
         key = reader.read()
         val = reader.read()
         if key in ("pointcount", "primitivecount"):
-            counts[key] = int(val)
+            counts[key] = _element_count(key, val)
     return BgeoHeader(
         version=-1,
         npoints=counts.get("pointcount", 0),
@@ -468,6 +474,8 @@ def _iter_attribs(sections):
     if not isinstance(sections, list):
         return
     for section, entries in zip(sections[::2], sections[1::2]):
+        if not isinstance(section, str):
+            raise ParseError(f"attribute section without a name: {section!r}")
         scope = _ATTRIB_SECTIONS.get(section)
         if scope is None or not isinstance(entries, list):
             continue
@@ -536,11 +544,11 @@ def read_bgeo_clip_metadata(data, with_parts: bool = True) -> dict:
             break
         val = reader.read()
         if key == "pointcount":
-            npoints = int(val)
+            npoints = _element_count(key, val)
         elif key == "primitivecount":
-            nprims = int(val)
+            nprims = _element_count(key, val)
         elif key == "vertexcount":
-            nvertices = int(val)
+            nvertices = _element_count(key, val)
         elif key == "attributes":
             entries = list(_iter_attribs(val))
 
@@ -658,11 +666,11 @@ def _inspect_bjson(data) -> dict:
                 fileversion = str(val) if val is not None else None
 
             elif key == "pointcount":
-                npoints = int(val)
+                npoints = _element_count(key, val)
             elif key == "vertexcount":
-                nvertices = int(val)
+                nvertices = _element_count(key, val)
             elif key == "primitivecount":
-                nprims = int(val)
+                nprims = _element_count(key, val)
 
             elif key == "info" and isinstance(val, dict):
                 info_out = {

@@ -170,8 +170,12 @@ def _validate_expression_variables(value):
             )
 
 
-def _to_dictionary_value(value, where: str):
+def _to_dictionary_value(value, where: str, current=None):
     """Convert a JSON value to one that USD can write inside a dictionary.
+
+    current is what the layer has there now. When it reads as the same JSON it
+    is kept, because JSON cannot tell a double3 from a list or an asset path
+    from a string, and merging into a dictionary would change their types.
 
     A Python list assigned into a dictionary turns into a type that no file
     format can write: the save reports success and leaves a file that does not
@@ -179,7 +183,11 @@ def _to_dictionary_value(value, where: str):
     equivalent is refused before anything is written.
     """
     if isinstance(value, dict):
-        return {k: _to_dictionary_value(v, f"{where}[{k!r}]") for k, v in value.items()}
+        current = current if isinstance(current, dict) else {}
+        return {k: _to_dictionary_value(v, f"{where}[{k!r}]", current.get(k)) for k, v in value.items()}
+    if (current is not None and isinstance(value, bool) == isinstance(current, bool)
+            and _dictionary_to_json(current) == value):
+        return current
     if value is None:
         raise UsdOpenError(f"{where} is null, which a USD dictionary cannot hold; leave the key out")
     items = value if isinstance(value, list) else [value]
@@ -219,9 +227,9 @@ def _write_first_class(layer, suffix, value):
             raise UsdOpenError(
                 f"customLayerData must be a dict, got {type(value).__name__}"
             )
-    if isinstance(value, dict):
-        value = _to_dictionary_value(value, suffix[0].lower() + suffix[1:])
     attr_name = suffix[0].lower() + suffix[1:]
+    if isinstance(value, dict):
+        value = _to_dictionary_value(value, attr_name, getattr(layer, attr_name))
     setattr(layer, attr_name, value)
 
 

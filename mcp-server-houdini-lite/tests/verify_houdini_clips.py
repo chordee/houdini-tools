@@ -194,6 +194,29 @@ def usd_anchor(frame):
     return geo
 
 
+def usd_clashes(frame):
+    """Attributes whose own name is what another one is called in USD."""
+    geo = hou.Geometry()
+    geo.createPolygons([geo.createPoints([(0.0, 0.0, 0.0)] * 3)])
+    vector = (0.0,) * 3
+    for scope, name, default in (
+        (POINT, "v", vector), (POINT, "velocities", vector), (POINT, "normals", vector), (POINT, "N", vector),
+        (VERTEX, "points", vector), (POINT, "accelerations", 0.0), (POINT, "accel", vector),
+        (VERTEX, "Cd", vector), (POINT, "displayColor", vector), (POINT, "Alpha", 1.0), (PRIM, "displayOpacity", 1.0),
+    ):
+        geo.addAttrib(scope, name, default)
+    return geo
+
+
+def usd_particles(frame):
+    """Points that carry the USD names for widths and ids themselves."""
+    geo = hou.Geometry()
+    geo.createPoints([(0.0, 0.0, 0.0)] * 5)
+    for name, default in (("pscale", 1.0), ("widths", 1.0), ("ids", 0), ("id", 0)):
+        geo.addAttrib(POINT, name, default)
+    return geo
+
+
 def _curve(geo, points):
     curve = geo.createPolygon(is_closed=False)
     for point in points:
@@ -217,7 +240,9 @@ def usd_mixed(frame):
     return geo
 
 
-FIXTURE_CASES = (usd_mesh, usd_unnamed, usd_points, usd_named, usd_split, usd_anchor)
+FIXTURE_CASES = (
+    usd_mesh, usd_unnamed, usd_points, usd_named, usd_split, usd_anchor, usd_clashes, usd_particles,
+)
 REFUSED_OR_PARTIAL = (usd_curves, usd_mixed)
 
 

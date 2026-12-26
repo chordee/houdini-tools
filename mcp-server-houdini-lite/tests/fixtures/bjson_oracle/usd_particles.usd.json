@@ -1,0 +1,40 @@
+{
+ "houdini_version": "22.0.508",
+ "prims": {
+  "/Geo/points_0": {
+   "attributes": {
+    "extent": [
+     "float3[]",
+     null,
+     null
+    ],
+    "ids": [
+     "int64[]",
+     "vertex",
+     null
+    ],
+    "points": [
+     "point3f[]",
+     "vertex",
+     null
+    ],
+    "primvars:ids": [
+     "int[]",
+     "vertex",
+     null
+    ],
+    "primvars:pscale": [
+     "float[]",
+     "vertex",
+     null
+    ],
+    "widths": [
+     "float[]",
+     "vertex",
+     null
+    ]
+   },
+   "type": "Points"
+  }
+ }
+}

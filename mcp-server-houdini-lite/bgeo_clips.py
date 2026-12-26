@@ -161,8 +161,10 @@ def _scan_directory(filepath_template: str) -> tuple[dict[int, str], list[dict]]
             )
         raise BgeoClipsError(
             f"{matched_count - unreadable_count} readable file(s) match the template "
-            f"in {directory}, but none declare a usable usdconfigsampleframe. "
-            f"{_SAMPLE_FRAME_FIX}"
+            f"in {directory}, but none declare a usable usdconfigsampleframe "
+            f"(first: {unusable[0]['reason']}). "
+            + (_SAMPLE_FRAME_FIX if all(_NO_SAMPLE_FRAME in u["reason"] for u in unusable) else
+               "Pass frame_range to take the frame numbers from the file names instead.")
         )
     return frame_map, unusable
 
@@ -219,12 +221,13 @@ _RENAMED = {
     "uv":    ("primvars:st",             "texCoord2f"),
     "displayColor": ("primvars:displayColor", "color3f"),
 }
+# With the first of a pair in the cache, the plugin does not export the second.
+_OVERRIDES = {"displayColor": "Cd", "displayOpacity": "Alpha"}
 # Only the first of these a cache has becomes the widths of a Points prim.
 _WIDTH_ATTRIBS = ("widths", "width", "pscale")
 
 
-def _renamed_attribs(meta: dict, on_points: bool) -> dict[str, tuple[str, str]]:
-    names = {a.name for scope in _SCOPES for a in meta[f"{scope}_attribs"]}
+def _renamed_attribs(names: set[str], on_points: bool) -> dict[str, tuple[str, str]]:
     renamed = dict(_RENAMED)
     if "st" in names:
         del renamed["uv"]
@@ -272,8 +275,9 @@ def _value_type_name(attrib: BgeoAttrib) -> tuple[str, int]:
 
 def _usd_attribs(meta: dict, on_points: bool) -> Iterator[_UsdAttrib]:
     """The USD attributes the bgeo plugin exposes for a cache's attributes."""
-    renames = _renamed_attribs(meta, on_points)
-    seen = set()
+    names = {a.name for scope in _SCOPES for a in meta[f"{scope}_attribs"]}
+    renames = _renamed_attribs(names, on_points)
+    seen = {overridden for name, overridden in _OVERRIDES.items() if name in names}
     for scope, interpolation in _SCOPES.items():
         for attrib in meta[f"{scope}_attribs"]:
             # usd* attributes configure the plugin; dictionaries are not exported.
@@ -284,9 +288,7 @@ def _usd_attribs(meta: dict, on_points: bool) -> Iterator[_UsdAttrib]:
             renamed = renames.get(attrib.name)
             if renamed and not (scope == "detail" and attrib.name == "uv"):
                 name, type_name = renamed
-                if name not in seen:
-                    seen.add(name)
-                    yield _UsdAttrib(name, _array_type(type_name), interpolation)
+                yield _UsdAttrib(name, _array_type(type_name), interpolation)
                 continue
 
             name = f"primvars:{attrib.name}"
@@ -461,6 +463,9 @@ def _number_duplicates(paths: list[str]) -> list[str]:
     The second "a" makes the first a_0 and becomes a_1, unless those are taken:
     the first then moves on to the next free number, while the second counts as
     a duplicate of what has that name and turns into a_1_1.
+
+    The name the first moves to is not reserved, so a later "a_0" repeats it.
+    The plugin writes both to one prim as well, and only the later one is left.
     """
     result = list(paths)
     owners: dict[str, int] = {}
